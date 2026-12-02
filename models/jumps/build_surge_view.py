@@ -101,6 +101,27 @@ def clean(v):
     return v
 
 
+def nowcast_notes(N):
+    sc = N['scores']; g = lambda s, k: sc[f'{s}|{k}']
+    a, b = g('all', 'nowcast'), g('all', 'est_persist'); ab, bb = g('big', 'nowcast'), g('big', 'est_persist')
+    lp = g('all', 'lma_persist'); fr, fb = g('before a fall', 'nowcast'), g('before a fall', 'est_persist')
+    rr, rb = g('before a rise', 'nowcast'), g('before a rise', 'est_persist'); xr = g('all', 'est_x_rise')
+    cov = N['coverage']['0.1-0.9']
+    return [
+        f"<b>Forecasting the next 10 min beats assuming nothing changes.</b> The nowcast's typical error is a factor of {a['err_factor']:.2f}, against "
+        f"{b['err_factor']:.2f} for the flash-rate estimate held constant (R² {a['r2']:.2f} vs {b['r2']:.2f}); on big objects the median error drops "
+        f"from {bb['abs_err_flmin']:.1f} to {ab['abs_err_flmin']:.1f} flashes/min. It even beats holding the TRUE LMA rate constant (×{lp['err_factor']:.2f}).",
+        f"<b>Most of the gain is in forecasting decay.</b> Storms tracked while active usually weaken over the next 10 min; holding the rate constant "
+        f"over-forecasts by a median {b['ratio_median']:.2f}×, the nowcast is unbiased ({a['ratio_median']:.2f}×). Before a fall its error is "
+        f"×{fr['err_factor']:.2f} against ×{fb['err_factor']:.2f}.",
+        f"<b>Rises are still not anticipated.</b> In the 10 min before a rise (≥ 1.5× and ≥ 10/min) every forecaster, the nowcast included, gives about "
+        f"half the real rate (nowcast {rr['ratio_median']:.2f}×, estimate held constant {rb['ratio_median']:.2f}×), and the 80% range contains the truth "
+        f"only {round(100 * cov['rise'])}% of the time there (overall {round(100 * cov['all'])}%). The surge probability is the better warning for rises.",
+        f"<b>The simple combination gets most of the way.</b> The flash-rate estimate times the rise forecast's median already reaches ×{xr['err_factor']:.2f} "
+        f"(R² {xr['r2']:.2f}); the dedicated nowcast adds a little more ({a['err_factor']:.2f}, R² {a['r2']:.2f}) plus honest ranges.",
+    ]
+
+
 def main():
     defs = [summ(t) for t in ('r2_m10', 'r1.5_m10', 'r3_m10', 'r2_m5', 'r2_m20')]
     defs = [d for d in defs if d]
@@ -113,6 +134,8 @@ def main():
     F = F.sort_values(['seg', 'time_ns']).reset_index(drop=True)
     RZ = pd.read_parquet(SUR / 'rise' / 'oof.parquet', columns=['seg', 'time_ns', 'z', 'c10', 'c50', 'c90'])
     F = F.merge(RZ, on=['seg', 'time_ns'], how='left')
+    NC = pd.read_parquet(SUR / 'nowcast' / 'oof.parquet', columns=['seg', 'time_ns', 'n10', 'n50', 'n90', 'est10'])
+    F = F.merge(NC, on=['seg', 'time_ns'], how='left')
     # hits: alert within +-5 min of a surge minute of the same segment
     ys = set(zip(F.seg[F.y], F.time_ns[F.y]))
     F['hit'] = [any((s, t + k * MIN) in ys for k in range(-5, 6)) for s, t in zip(F.seg, F.time_ns)]
@@ -132,6 +155,10 @@ def main():
         p = [None] * len(tt); q = [None] * len(tt); r10 = [None] * len(tt); r50 = [None] * len(tt); r90 = [None] * len(tt); ra = [None] * len(tt)
         for i, v, w in zip(pos, g.p_gbm_nopred, g.p_glm_trend):
             p[i] = round(float(v), 3); q[i] = round(float(w), 3)
+        n10 = [None] * len(tt); n50 = [None] * len(tt); n90 = [None] * len(tt); fa = [None] * len(tt); ep = [None] * len(tt)
+        for i, a1, a2, a3, a4, a5 in zip(pos, g.n10, g.n50, g.n90, g.fut, g.est10):
+            if np.isfinite(a2):
+                n10[i], n50[i], n90[i], fa[i], ep[i] = (round(float(v), 1) for v in (a1, a2, a3, a4, a5))
         for i, a1, a2, a3, a4 in zip(pos, g.c10, g.c50, g.c90, g.z):
             if np.isfinite(a2):
                 r10[i], r50[i], r90[i], ra[i] = (round(float(np.exp(v)), 2) for v in (a1, a2, a3, a4))
@@ -145,19 +172,20 @@ def main():
         al = [[int(i), bool(h)] for i, h in zip(pos[g.alert_gbm_1fa.to_numpy()], g.hit[g.alert_gbm_1fa.to_numpy()])]
         segs.append(dict(day=day_of(a), a=a, id=c, dist=float(np.hypot(g.cx, g.cy).mean()), n=len(tt),
                          l=[int(v) for v in lma], g=[None if not np.isfinite(v) else int(v) for v in glm], p=p, q=q,
-                         r10=r10, r50=r50, r90=r90, ra=ra,
+                         r10=r10, r50=r50, r90=r90, ra=ra, n10=n10, n50=n50, n90=n90, fa=fa, ep=ep,
                          y=runs, al=al, thr=thr_fold[int(g.fold.iloc[0])], peak=float(lma.max())))
     days = []
     for d in sorted({s['day'] for s in segs}):
         ss = sorted([s for s in segs if s['day'] == d], key=lambda s: s['a'])
         t0 = min(s['a'] for s in ss)
-        objs = [{'id': s['id'], 'o': (s['a'] - t0) // MIN, 'dist': round(s['dist']), **{k: s[k] for k in ('l', 'g', 'p', 'q', 'r10', 'r50', 'r90', 'ra', 'y', 'al', 'thr')}}
+        objs = [{'id': s['id'], 'o': (s['a'] - t0) // MIN, 'dist': round(s['dist']), **{k: s[k] for k in ('l', 'g', 'p', 'q', 'r10', 'r50', 'r90', 'ra', 'n10', 'n50', 'n90', 'fa', 'ep', 'y', 'al', 'thr')}}
                 for s in ss]
         days.append({'day': d.strftime('%Y-%m-%d'), 't0': pd.Timestamp(t0, tz='UTC').isoformat(), 'objs': objs,
                      'episodes': sum(len(o['y']) for o in objs), 'alerts': sum(len(o['al']) for o in objs),
                      'hits': sum(a[1] for o in objs for a in o['al'])})
     OUT.write_text(json.dumps(clean({'built': pd.Timestamp.now(tz='UTC').strftime('%Y-%m-%d %H:%M UTC'),
                                'defs': defs, 'abi': abi, 'notes': notes(defs, abi), 'rise': (RS := json.loads((SUR / 'rise' / 'summary.json').read_text())), 'rise_notes': rise_notes(RS),
+                               'nowcast': (NS := json.loads((SUR / 'nowcast' / 'summary.json').read_text())), 'nowcast_notes': nowcast_notes(NS),
                                'days': days}), separators=(',', ':'), allow_nan=False))
     print(f'{OUT}: {len(days)} days, {len(segs)} object segments, {OUT.stat().st_size / 1e6:.2f} MB')
 

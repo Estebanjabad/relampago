@@ -1,5 +1,5 @@
   // ---------- lightning surges (surges.json from models/jumps/build_surge_view.py)
-  let SD = null, sOnly = true, sMode = 'rise';
+  let SD = null, sOnly = true, sMode = 'nowcast';
   const pcs = v => v == null ? '–' : Math.round(v * 100) + '%';
   const SMOD = { gbm_nopred: 'LightGBM on satellite object features', glm_trend: 'GLM rate trend (logistic)', lma_past: 'True LMA trend (reference, not operational)', gbm_extra: 'LightGBM + 1-min ABI cooling' };
   function surgeChart(o, t0ms, { height = 150, label = '' } = {}) {
@@ -7,7 +7,8 @@
     requestAnimationFrame(() => {
       const strip = 16, W = widthOf(box), H = height + strip, M = { l: 40, r: 40, t: 10, b: 24 + strip };
       const L = o.l.length, span = Math.max(1, L - 1), l2 = r2of(o.l), g2 = r2of(o.g);
-      const vmax = Math.max(10, ...l2.filter(v => v != null), ...g2.filter(v => v != null));
+      const nowc = sMode === 'nowcast', obsMax = Math.max(10, ...l2.filter(v => v != null), ...(nowc ? o.fa : g2).filter(v => v != null));
+      const vmax = nowc ? Math.max(obsMax, Math.min(1.3 * obsMax, Math.max(0, ...o.n90.filter(v => v != null)))) : obsMax;
       const tk = niceTicks(0, vmax * 1.08, H < 170 ? 3 : 4), top = Math.max(tk[tk.length - 1], vmax * 1.08);
       const pm = Math.max(o.thr * 1.5, 0.1, ...o.p.filter(v => v != null)), ptk = niceTicks(0, pm * 1.05, 3), ptop = Math.max(ptk[ptk.length - 1], pm * 1.05);
       const rise = sMode === 'rise', RLO = 0.25, RHI = 4;
@@ -18,8 +19,8 @@
       const inY = new Set(); o.y.forEach(([a, b]) => { for (let i = a; i <= b; i++) inY.add(i); });
       o.y.forEach(([a, b]) => svg.append(sv('rect', { x: X(a), y: M.t, width: Math.max(2, X(b + 1) - X(a)), height: H - M.t - M.b, fill: 'var(--warn)', opacity: 0.17 })));
       tk.forEach(t => { svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(t), y2: Y(t), stroke: 'var(--grid)' })); const tx = sv('text', { x: M.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = f(t, 0); svg.append(tx); });
-      if (!rise) ptk.forEach(t => { const tx = sv('text', { x: W - M.r + 6, y: YP(t) + 4, fill: 'var(--compare)' }); tx.textContent = Math.round(t * 100) + '%'; svg.append(tx); });
-      else [[0.25, '¼×'], [0.5, '½×'], [1, '1×'], [2, '2×'], [4, '4×']].forEach(([v, l]) => { const tx = sv('text', { x: W - M.r + 6, y: YR(v) + 4, fill: 'var(--model)' }); tx.textContent = l; svg.append(tx); });
+      if (!rise && !nowc) ptk.forEach(t => { const tx = sv('text', { x: W - M.r + 6, y: YP(t) + 4, fill: 'var(--compare)' }); tx.textContent = Math.round(t * 100) + '%'; svg.append(tx); });
+      else if (rise) [[0.25, '¼×'], [0.5, '½×'], [1, '1×'], [2, '2×'], [4, '4×']].forEach(([v, l]) => { const tx = sv('text', { x: W - M.r + 6, y: YR(v) + 4, fill: 'var(--model)' }); tx.textContent = l; svg.append(tx); });
       const stepMin = [5, 10, 15, 30, 60, 120, 180].find(s => span / s <= Math.max(3, Math.floor((W - M.l) / 70))) || 360;
       const a0 = t0ms / 60000;
       for (let a = Math.ceil((a0 + LOFF) / stepMin) * stepMin - LOFF; a <= a0 + span; a += stepMin) {
@@ -27,13 +28,26 @@
         const tx = sv('text', { x, y: H - strip - 8, 'text-anchor': 'middle' }); tx.textContent = hm(new Date(a * 60000)); svg.append(tx);
       }
       svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: H - M.b, y2: H - M.b, stroke: 'var(--rule)' }));
-      if (!rise) svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: YP(o.thr), y2: YP(o.thr), stroke: 'var(--compare)', 'stroke-width': 1, 'stroke-dasharray': '4 3', opacity: 0.8 }));
-      else [1, 2].forEach(v => svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: YR(v), y2: YR(v), stroke: 'var(--model)', 'stroke-width': 1, 'stroke-dasharray': v === 1 ? '1 3' : '4 3', opacity: 0.7 })));
+      if (!rise && !nowc) svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: YP(o.thr), y2: YP(o.thr), stroke: 'var(--compare)', 'stroke-width': 1, 'stroke-dasharray': '4 3', opacity: 0.8 }));
+      else if (rise) [1, 2].forEach(v => svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: YR(v), y2: YR(v), stroke: 'var(--model)', 'stroke-width': 1, 'stroke-dasharray': v === 1 ? '1 3' : '4 3', opacity: 0.7 })));
       const path = (v, Yf, attrs) => { let d = '', pen = false; v.forEach((y, i) => { if (y == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Yf(y).toFixed(1); pen = true; }); svg.append(sv('path', { d, fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...attrs })); };
-      path(g2, Y, { stroke: 'var(--glm)', 'stroke-width': 1.6, 'stroke-dasharray': '1.5 3' });
-      path(l2, Y, { stroke: 'var(--lma)', 'stroke-width': 2 });
-      if (!rise) path(o.p, YP, { stroke: 'var(--compare)', 'stroke-width': 1.8 });
-      else {
+      const band = (lo, hi, Yf) => { let i = 0;               // range band, one polygon per run of forecast minutes
+        while (i < L) { if (hi[i] == null) { i++; continue; } let j = i; while (j + 1 < L && hi[j + 1] != null) j++;
+          let d = ''; for (let k = i; k <= j; k++) d += (k === i ? 'M' : 'L') + X(k).toFixed(1) + ' ' + Yf(hi[k]).toFixed(1);
+          for (let k = j; k >= i; k--) d += 'L' + X(k).toFixed(1) + ' ' + Yf(lo[k]).toFixed(1);
+          svg.append(sv('path', { d: d + 'Z', fill: 'var(--model)', opacity: 0.14, stroke: 'none' })); i = j + 1; } };
+      if (nowc) {
+        band(o.n10, o.n90, Y);
+        path(o.ep, Y, { stroke: 'var(--glm)', 'stroke-width': 1.4 });
+        path(l2, Y, { stroke: 'var(--lma)', 'stroke-width': 1.3, opacity: 0.55 });
+        path(o.fa, Y, { stroke: 'var(--ink)', 'stroke-width': 1.5, 'stroke-dasharray': '3 2' });
+        path(o.n50, Y, { stroke: 'var(--model)', 'stroke-width': 2 });
+      } else {
+        path(g2, Y, { stroke: 'var(--glm)', 'stroke-width': 1.6, 'stroke-dasharray': '1.5 3' });
+        path(l2, Y, { stroke: 'var(--lma)', 'stroke-width': 2 });
+      }
+      if (!rise && !nowc) path(o.p, YP, { stroke: 'var(--compare)', 'stroke-width': 1.8 });
+      else if (rise) {
         let i = 0;
         while (i < L) {                                   // 80% range band, one polygon per run of forecast minutes
           if (o.r50[i] == null) { i++; continue; }
@@ -57,6 +71,8 @@
         hair.setAttribute('x1', X(i)); hair.setAttribute('x2', X(i)); hair.setAttribute('visibility', 'visible');
         const d = new Date(t0ms + i * 60000);
         const lines = [`${hm(d)} local (${hmU(d)} UTC)`, ['LMA, 2-min mean', f(l2[i], 1) + '/min'], ['Raw GLM, 2-min mean', f(g2[i], 1) + '/min'],
+          ['Nowcast, next-10-min mean', o.n50[i] == null ? 'not forecast' : `${f(o.n50[i], 1)}/min (80%: ${f(o.n10[i], 1)}–${f(o.n90[i], 1)})`],
+          ['Actual next-10-min mean', o.fa[i] == null ? '–' : f(o.fa[i], 1) + '/min'], ['Flash-rate estimate, last 10 min', o.ep[i] == null ? '–' : f(o.ep[i], 1) + '/min'],
           ['Forecast rise, next 10 min', o.r50[i] == null ? 'not forecast' : `${f(o.r50[i], 2)}× (80%: ${f(o.r10[i], 2)}–${f(o.r90[i], 2)}×)`],
           ['Actual rise', o.ra[i] == null ? '–' : f(o.ra[i], 2) + '×'],
           ['Surge probability (LightGBM)', o.p[i] == null ? 'not forecast' : pcs(o.p[i])], ['GLM-trend probability', o.q[i] == null ? '–' : pcs(o.q[i])],
@@ -111,6 +127,7 @@
         { label: 'Brier skill', title: 'vs the training base rate', get: r => f(r.m.bss, 2) }, ...opCols(1)], rows, { hl: r => r.k === 'gbm_nopred' }),
       table([{ label: 'Forecaster', get: r => r.name }, ...opCols(2)], rows, { hl: r => r.k === 'gbm_nopred' }));
     out.push(main);
+    if (SD.nowcast) out.push(nowcastResults());
     if (SD.rise) out.push(riseResults());
     const rel = ['gbm_nopred', 'glm_trend'].filter(k => M[k]).map((k, i) => ({ name: SMOD[k], color: i ? 'var(--glm)' : 'var(--compare)', pts: M[k].reliability.filter(p => p[2] >= 30) }));
     out.push(section('srel', 'Are the probabilities right?', 'Calibrated probabilities against how often a surge followed (bins with at least 30 object-minutes; dot size = number of object-minutes). On the dashed line a forecast of 20% is followed by a surge 20% of the time.', relChart(rel)));
@@ -129,6 +146,21 @@
     }
     if (SD.notes) { const ul = el('ul', { class: 'pts' }); SD.notes.forEach(n => { const li = el('li'); li.append(html(n)); ul.append(li); }); out.push(section('snotes', 'What this means', '', ul)); }
     return out;
+  }
+  function nowcastResults() {
+    const N = SD.nowcast, sc = N.scores, ks = ['est_persist', 'lma_persist', 'est_x_rise', 'nowcast'];
+    const sub = [['all', 'All'], ['big', 'Big objects'], ['before a fall', 'Before a fall'], ['before a rise', 'Before a rise']];
+    const rows = ks.map(k => ({ k, name: N.names[k], s: Object.fromEntries(sub.map(([s]) => [s, sc[`${s}|${k}`]])) }));
+    const s = section('snow', 'Nowcasting the next 10 minutes',
+      `The flash-rate model and the rise forecast joined into one product: every minute, each storm object gets a forecast of its <b>mean LMA flash rate over the next 10 min</b>, with an 80% range, from satellite data only. A LightGBM quantile model uses the object features plus the flash-rate model's estimate (taken from estimators that never saw the storm). Compared with the simplest forecast, the flash-rate estimate held constant, and with the true LMA rate held constant (not available in practice). "Before a fall / rise": the next 10 min averaged ≤ 1/1.5 or ≥ 1.5× (and ≥ 10/min) the last 10.`,
+      table([{ label: 'Forecaster', get: r => r.name }, ...sub.flatMap(([k, l]) => [
+        { label: `${l}: typical error`, title: 'exp(mean |log error|): ×1.5 = typically 50% off', get: r => '×' + f(r.s[k].err_factor, 2) },
+        { label: k === 'all' || k === 'big' ? 'median |error|' : 'forecast ÷ actual', get: r => k === 'all' || k === 'big' ? f(r.s[k].abs_err_flmin, 1) + '/min' : f(r.s[k].ratio_median, 2) + '×' }])],
+        rows, { hl: r => r.k === 'nowcast' }));
+    const c = N.coverage['0.1-0.9'];
+    s.append(el('p', { class: 'hint' }, `80% range contains the truth: ${pcs(c.all)} overall, ${pcs(c.big)} on big objects, ${pcs(c.rise)} before a rise.`));
+    if (SD.nowcast_notes) { const ul = el('ul', { class: 'take' }); SD.nowcast_notes.forEach(n => { const li = el('li'); li.append(html(n)); ul.append(li); }); s.append(ul); }
+    return s;
   }
   function riseResults() {
     const R = SD.rise, P = R.point, C = R.coverage, U = R.surges;
@@ -156,9 +188,16 @@
   function surgeKeys() {
     const k = el('div', { class: 'keys' });
     const add = (draw, t) => { const sw = sv('svg', { width: 24, height: 14 }); draw(sw); k.append(el('span', {}, [sw, txt(t)])); };
-    add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--lma)', 'stroke-width': 2.5, 'stroke-linecap': 'round' })), 'Object LMA flash rate (2-min mean, left axis)');
-    add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--glm)', 'stroke-width': 2, 'stroke-dasharray': '1.5 3' })), 'Raw GLM (left axis)');
-    if (sMode === 'rise') {
+    if (sMode !== 'nowcast') {
+      add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--lma)', 'stroke-width': 2.5, 'stroke-linecap': 'round' })), 'Object LMA flash rate (2-min mean, left axis)');
+      add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--glm)', 'stroke-width': 2, 'stroke-dasharray': '1.5 3' })), 'Raw GLM (left axis)');
+    }
+    if (sMode === 'nowcast') {
+      add(s => { s.append(sv('rect', { x: 1, y: 2, width: 22, height: 10, fill: 'var(--model)', opacity: 0.2 })); s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--model)', 'stroke-width': 2 })); }, 'Nowcast: mean LMA rate over the next 10 min, with 80% range');
+      add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--ink)', 'stroke-width': 1.5, 'stroke-dasharray': '3 2' })), 'What the next 10 min actually averaged (LMA)');
+      add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--glm)', 'stroke-width': 1.5 })), 'Flash-rate model, last-10-min mean (no-change forecast)');
+      add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--lma)', 'stroke-width': 1.5, opacity: 0.6 })), 'LMA now (2-min mean)');
+    } else if (sMode === 'rise') {
       add(s => { s.append(sv('rect', { x: 1, y: 2, width: 22, height: 10, fill: 'var(--model)', opacity: 0.2 })); s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--model)', 'stroke-width': 2 })); }, 'Forecast rise over the next 10 min, with 80% range (right axis)');
       add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--ink)', 'stroke-width': 1.5, 'stroke-dasharray': '3 2' })), 'Actual rise (next 10 min ÷ last 10 min of LMA)');
       add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--model)', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' })), '2× (surge level)');
@@ -178,9 +217,9 @@
     cb.addEventListener('change', () => { sOnly = cb.checked; renderSurges(); });
     ctl.append(el('label', { class: 'check', for: 'sonly' }, [cb, txt(' Only objects with a surge (untick to add objects with only wrong alerts)')]));
     const ms = el('select', { id: 'smode' });
-    [['rise', 'Rise forecast (how much)'], ['prob', 'Surge probability (yes/no at 2×)']].forEach(([v, t]) => { const op = el('option', { value: v }, t); if (v === sMode) op.selected = true; ms.append(op); });
+    [['nowcast', 'Nowcast of the next 10 min (flashes/min)'], ['rise', 'Rise forecast (how much)'], ['prob', 'Surge probability (yes/no at 2×)']].forEach(([v, t]) => { const op = el('option', { value: v }, t); if (v === sMode) op.selected = true; ms.append(op); });
     ms.addEventListener('change', () => { sMode = ms.value; renderSurges(); setTimeout(() => { const a = document.getElementById('f-sstorms'); if (a) a.scrollIntoView(); }, 50); });
-    ctl.append(el('div', { class: 'ctl' }, [el('label', { for: 'smode' }, 'Right axis'), ms]));
+    ctl.append(el('div', { class: 'ctl' }, [el('label', { for: 'smode' }, 'Show'), ms]));
     root.append(section('sstorms', 'Every storm', 'Each panel is one 6-km GLM object while it was tracked, with its out-of-fold forecasts (rise forecast or surge probability, chosen below). The forecast at a minute is about the 10 min that follow it. Times are Córdoba local time.', surgeKeys(), ctl));
     SD.days.forEach(Dd => {
       const objs = Dd.objs.filter(o => !sOnly || o.y.length);
