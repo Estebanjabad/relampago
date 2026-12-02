@@ -61,14 +61,12 @@ def wsum(S, col, a, b):
     return sum(np.nan_to_num(shifted(S, col, k)) for k in range(a, b + 1))
 
 
-def build(site):
-    O = pd.read_parquet(DIRS[site] / 'objects.parquet').sort_values(['obj', 'time_ns']).reset_index(drop=True)
-    T = pd.read_parquet(DIRS[site] / 'minutes.parquet', columns=['time', 'lma', 'cv_group'])
-    O['cv_group'] = site[:3] + '_' + O.cv_group.astype(str)
-    O['lma'] = O.lma.fillna(0)
+def object_feats(O):
+    """O: pipeline object rows sorted by obj, time_ns (one object's minutes contiguous). Adds the surge inputs that are
+    not pipeline features (age, GLM rate-trend statistics) and the causal merge flags: merged (this object absorbed
+    another at this minute), absorbed (the object's last minute, when a neighbour took over its flashes).
+    Shared by training (build) and the live runner (models/live/live_surge.py)."""
     O['age'] = O.groupby('obj').cumcount()
-    O['past'] = wsum(O, 'lma', -9, 0) / 10
-    O['fut'] = wsum(O, 'lma', 1, 10) / 10
     O['g_r2'] = (O.glm_1m + np.nan_to_num(shifted(O, 'glm_1m', -1))) / 2
     r2_2 = shifted(O, 'g_r2', -2)
     O['g_dfrdt'] = O.g_r2 - np.nan_to_num(r2_2)
@@ -94,6 +92,19 @@ def build(site):
             k = np.flatnonzero(hit)[d[hit].argmin()]
             absorbed.add(ob); merged_at.add((int(g.obj.to_numpy()[k]), t + MIN))
     O['merged'] = [(o, t) in merged_at for o, t in zip(O.obj, O.time_ns)]
+    O['absorbed_obj'] = O.obj.isin(absorbed)
+    return O
+
+
+def build(site):
+    O = pd.read_parquet(DIRS[site] / 'objects.parquet').sort_values(['obj', 'time_ns']).reset_index(drop=True)
+    T = pd.read_parquet(DIRS[site] / 'minutes.parquet', columns=['time', 'lma', 'cv_group'])
+    O['cv_group'] = site[:3] + '_' + O.cv_group.astype(str)
+    O['lma'] = O.lma.fillna(0)
+    O = object_feats(O)
+    O['past'] = wsum(O, 'lma', -9, 0) / 10
+    O['fut'] = wsum(O, 'lma', 1, 10) / 10
+    absorbed = set(O.obj[O.absorbed_obj])
     mg = wsum(O.assign(mf=O.merged.astype(float)), 'mf', -9, 10) > 0
     end = O.groupby('obj').time_ns.transform('max')
     ends_soon = O.obj.isin(absorbed) & (end > O.time_ns) & (end <= O.time_ns + 10 * MIN)
