@@ -49,8 +49,12 @@ def _read_hlma(path, day):
     with h5py.File(io.BytesIO(raw) if raw is not None else path, 'r') as f:
         g = lambda k: f[k][()]
         u = f['flash_time_start'].attrs['units']; u = u.decode() if isinstance(u, bytes) else str(u)
-        assert u.startswith('nanoseconds since '), u                       # CF time: offsets from a reference time
-        t = pd.Timestamp(u[len('nanoseconds since '):], tz='UTC') + pd.to_timedelta(g('flash_time_start').astype('int64'), unit='ns')
+        unit, ref = u.split(' since ')                                     # CF time: offsets from a reference time
+        scale = {'nanoseconds': 1, 'microseconds': 1e3, 'milliseconds': 1e6, 'seconds': 1e9, 'minutes': 60e9,
+                 'hours': 3600e9, 'days': 86400e9}[unit.strip()]
+        v = g('flash_time_start')
+        ns = v.astype('int64') * int(scale) if v.dtype.kind in 'iu' else np.round(v.astype('float64') * scale).astype('int64')
+        t = pd.Timestamp(ref.strip(), tz='UTC') + pd.to_timedelta(ns, unit='ns')
         d0 = pd.Timestamp(f'{day:%Y-%m-%d}', tz='UTC')
         lma = pd.DataFrame({'area': g('flash_area').astype(float), 'ctr_alt': g('flash_center_altitude').astype(float),
                             'ctr_lat': g('flash_center_latitude').astype(float), 'ctr_lon': g('flash_center_longitude').astype(float),
