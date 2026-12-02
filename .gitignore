@@ -41,3 +41,4 @@ __pycache__/
 
 # recovered shell-command dump: not code, may hold personal details
 /models/recovered/all_bash.txt
+/models/houston/*.parquet
