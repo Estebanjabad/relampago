@@ -3,7 +3,7 @@
 From models/houston/transfer/{summary.json, preds_<site>.parquet} (flash-rate model, out-of-fold, strict LMA rule) and
 models/houston/surge_sites/summary.json (surge / rise / nowcast). Storm episodes: runs of active 5-min bins (>= 1 LMA
 flash/min) within a storm group, split at >= 2 h quiet, +-30 min padding, >= MIN_FLASHES strict LMA flashes. Per episode:
-5-min means of LMA (truth) and the four estimates (same site, pooled, other site only, GLM x ratio), gaps as null, and
+5-min means of LMA (truth), raw GLM and the four estimates (same site, pooled, other site only, GLM x ratio), gaps as null, and
 the log error of each estimate on 10-min blocks with >= 10 LMA flashes/min (as metrics.evaluate).
 Run: python -E -P models/houston/build_sites_view.py
 """
@@ -39,7 +39,7 @@ def storms(site):
     out = []
     for g, d in P.groupby('cv_group'):
         d = d.set_index('time').sort_index()
-        b = d[['lma'] + ARMS].resample('5min').mean()            # per-minute mean of the covered minutes
+        b = d[['lma', 'glm'] + ARMS].resample('5min').mean()            # per-minute mean of the covered minutes
         n = d.lma.resample('5min').size()
         b[n < 3] = np.nan                                         # mostly uncovered bins -> gap
         act = np.flatnonzero(b.lma.to_numpy() >= 1)
@@ -60,7 +60,7 @@ def storms(site):
             out.append(dict(g=str(g).split('_', 1)[1], t0=e.index[0].isoformat(), step=5, n_active_blocks=int(ok.sum()),
                             tot=dict(lma=float(k.lma.sum()), glm=float(k.glm.sum()), **{a: float(k[a].sum()) for a in ARMS}),
                             err=err, peak=float(e.lma.max()),
-                            s={c: [None if not np.isfinite(v) else round(float(v), 1) for v in e[c].to_numpy()] for c in ['lma'] + ARMS}))
+                            s={c: [None if not np.isfinite(v) else round(float(v), 1) for v in e[c].to_numpy()] for c in ['lma', 'glm'] + ARMS}))
     return sorted(out, key=lambda r: r['t0'])
 
 

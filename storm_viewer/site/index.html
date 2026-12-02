@@ -1439,7 +1439,7 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
     ['within', `Model trained on ${XNAME[s]}`, 'var(--model)', 2, null],
     ['pooled', 'Model trained on both sites', 'var(--compare)', 1.8, null],
     ['transfer', `Model trained on ${XNAME[xOther(s)]} only`, 'var(--radar)', 1.8, '6 4'],
-    ['glm_k_within', `GLM × ratio (${XNAME[s]})`, 'var(--glm)', 1.6, '1.5 3.5']];
+    ['glm', 'Raw GLM', 'var(--glm)', 1.6, '1.5 3.5']];
   const XARM = { within: 'Same site only', pooled: 'Both sites', pooled_site: 'Both sites + site input', transfer: 'Other site only',
                  glm_k_within: 'GLM × ratio, same site', glm_k_transfer: 'GLM × ratio, other site' };
   const xlt = (d, s) => new Date(d.getTime() + XOFF[s] * 60000);
@@ -1485,7 +1485,8 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
         hair.setAttribute('x1', X(i)); hair.setAttribute('x2', X(i)); hair.setAttribute('visibility', 'visible');
         S.forEach(([k], j) => { const v = ev.s[k][i]; dots[j].setAttribute('visibility', v == null ? 'hidden' : 'visible'); if (v != null) { dots[j].setAttribute('cx', X(i)); dots[j].setAttribute('cy', Y(Math.min(v, top))); } });
         const d = new Date(t0 + i * step * 60000);
-        showTip(tip, box, X(i) * r.width / W, [`${xhm(d, s)} local (${hmU(d)} UTC) · 5-min mean`, ...S.map(([k, name]) => [name, ev.s[k][i] == null ? 'not covered' : f(ev.s[k][i], 0) + '/min'])]);
+        showTip(tip, box, X(i) * r.width / W, [`${xhm(d, s)} local (${hmU(d)} UTC) · 5-min mean`, ...S.map(([k, name]) => [name, ev.s[k][i] == null ? 'not covered' : f(ev.s[k][i], 0) + '/min']),
+          ['Same-site model ÷ GLM', ev.s.glm[i] >= 1 && ev.s.within[i] != null ? '×' + f(ev.s.within[i] / ev.s.glm[i], 1) : '–']]);
       };
       hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
       hit.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); dots.forEach(c => c.setAttribute('visibility', 'hidden')); });
@@ -1521,7 +1522,7 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
     sel.addEventListener('change', () => { xSite = sel.value; renderSites(); setTimeout(() => { const a = document.getElementById('f-xstorms'); if (a) a.scrollIntoView(); }, 50); });
     ctl.append(el('div', { class: 'ctl' }, [el('label', { for: 'xsite' }, 'Site'), sel]));
     const s = xSite;
-    root.append(section('xstorms', 'Every storm', `Each panel is one storm episode with at least 3,000 strict-rule LMA flashes, as 5-min means. Every estimate is out-of-fold: the storm was never in its model's training. Times are ${XNAME[s]} local time. Shaded = minutes without data. The chips give each estimate's log error on this storm's active 10-min periods.`, xKeys(s), ctl));
+    root.append(section('xstorms', 'Every storm', `Each panel is one storm episode with at least 3,000 strict-rule LMA flashes, as 5-min means. Every estimate is out-of-fold: the storm was never in its model's training. Times are ${XNAME[s]} local time. Shaded = minutes without data. The dotted grey line is raw GLM, as in the Storms tab, so the gap to it shows how much each model corrects. The chips give each estimate's total relative to the true LMA and its log error on this storm's active 10-min periods; GLM × ratio (GLM scaled by the site's average LMA/GLM) is the baseline score.`, xKeys(s), ctl));
     D.storms[s].forEach(ev => {
       const t0 = new Date(ev.t0), t1 = new Date(t0.getTime() + (ev.s.lma.length - 1) * ev.step * 60000);
       const sec = el('section', { class: 'f' });
