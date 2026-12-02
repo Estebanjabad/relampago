@@ -162,12 +162,58 @@ They don't change the alert numbers.
    of the surges are warned at about one wrong alert per hour, typically 3–4 min ahead.
 3. **The useful early signal is in the satellite object features,** not in the rate itself: flash size, cloud-top
    cooling, storm age and growth.
-4. **With 30 storm groups and 165 surges, no extra data source changed the picture** (radar, 1-min ABI, ERA5). More
-   storms is the most promising next step, for example US LMA networks overlapping GOES-16 GLM. Their GLM detection
-   efficiency differs by region (Alabama about 70%, Colorado 20–30% for large flashes), so a transfer test must come
-   first.
+4. **With 30 storm groups and 165 surges, no extra data source changed the picture** (radar, 1-min ABI, ERA5), and
+   neither did doubling the storms with the Houston LMA (section 7).
 
-## 7. Reproduce
+## 7. Houston: do storms from another LMA network help?
+
+**Data** (`models/houston/`)
+- Houston LMA flash files, June–September 2022 (NCAR/EOL dataset 619.005): 52 days with lightning.
+- GOES-16 GLM and ABI from the same pipeline (`RELAMPAGO_CENTER=29.76,-95.37`).
+- **Common flash rule:** at least 10 sources with χ² ≤ 1 from at least 6 stations. The Houston files contain nothing
+  looser, so RELAMPAGO is recounted to match (`RELAMPAGO_LMA_MIN_POINTS=10`, `RELAMPAGO_LMA_CHI2_MAX=1`). This keeps
+  about 60% of the thesis flashes.
+- **GLM sees fewer of Houston's flashes:** within 100 km, LMA/GLM is 2.99 in Houston against 2.43 at RELAMPAGO.
+
+**Flash-rate model** (`transfer.py`). Log error on active 10-min periods, 5-fold storm cross-validation:
+
+| Training | Houston | RELAMPAGO |
+|---|---|---|
+| Same site | **0.328** | **0.472** |
+| Both sites | 0.350 (+0.022 [+0.008, +0.037]) | 0.481 (+0.009 [−0.012, +0.034]) |
+| Both sites + site input | 0.350 | 0.479 (+0.007 [−0.014, +0.030]) |
+| Other site only | 0.406 | 0.549 |
+| GLM × ratio, same site | 0.418 | 0.669 |
+
+- **The model transfers:** trained on one continent, it beats the other site's own GLM × ratio baseline, and its
+  overall level is unbiased.
+- **Pooling doesn't help:** each site's level of LMA relative to GLM is its own, and the transfer penalty is almost
+  entirely at the storm level.
+
+**Surge, rise and nowcast models** (`surge_sites.py`). Same definitions as section 3, on the strict target:
+Houston 81 surge episodes, RELAMPAGO 108.
+
+| Target site | Training | Surge AUC | AP | Rise R² | Nowcast error |
+|---|---|---|---|---|---|
+| Houston | Same site | 0.832 | 0.12 | 0.250 | ×1.408 |
+| Houston | Both sites | **0.876** (+0.044 [+0.029, +0.058]) | **0.19** | 0.266 | ×1.401 |
+| Houston | Other site only | 0.863 | 0.15 | 0.191 | ×1.438 |
+| RELAMPAGO | Same site | 0.886 | 0.14 | 0.264 | ×1.448 |
+| RELAMPAGO | Both sites | 0.893 (+0.007 [−0.004, +0.020]) | 0.15 | 0.272 | ×1.439 |
+| RELAMPAGO | Other site only | 0.887 | 0.16 | 0.200 | ×1.476 |
+
+- **Surge precursors are universal.** A surge model trained only on Houston ranks RELAMPAGO's surges as well as
+  RELAMPAGO's own model does (AUC 0.887 vs 0.886).
+- **How much a storm rises is partly site-specific:** rise R² drops by 0.06 when transferred.
+- **Pooling helps the smaller site.** Houston gains clearly: AUC +0.04, AP 0.12 → 0.19.
+- **RELAMPAGO gains nothing visible.** AUC, rise and the share of surges warned change by less than their noise. The
+  nowcast error improves by under 1%.
+
+**Conclusion.** Another network's storms confirm that the satellite precursors of surges are general, not a feature of
+one campaign. They don't improve the RELAMPAGO models: the limit is in what GLM and ABI can see, not in the number of
+storms.
+
+## 8. Reproduce
 
 Run from the home folder with `python -P <script>`:
 
@@ -180,5 +226,7 @@ Run from the home folder with `python -P <script>`:
 4. `models/jumps/build_surge_view.py` → `storm_viewer/site/surges.json`. The page code is in
    `storm_viewer/parts/surges.js`, copied into `storm_viewer/site/index.html`.
 5. **Diagnostics:** `surge_size.py`, `abi_objects.py`, `env_neigh.py`.
-6. **Jump study:** `truth.py`, `detect.py`, `classifier.py`, `build_view.py`, `cluster_compare.py`, `grid_jumps.py`,
+6. **Houston** (`models/houston/`): `rank_days.py` → `cache_lma.py` → pipeline `download` / `build` with the Houston
+   environment (see the module docstrings) → `transfer.py`, `surge_sites.py`.
+7. **Jump study:** `truth.py`, `detect.py`, `classifier.py`, `build_view.py`, `cluster_compare.py`, `grid_jumps.py`,
    `radar_*.py`, `abi1min.py`, `abi_lead*.py`, `goes_meso_check.py`.
