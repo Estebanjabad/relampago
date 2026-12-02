@@ -1,4 +1,5 @@
 """LMA: download the RELAMPAGO LMA level-2 archives from NASA GHRC and read flashes and station lists.
+(RELAMPAGO_LMA_FORMAT=hlma reads Houston LMA flash files LYLOUT_<yymmdd>_*.nc[.gz] from RAW_LMA instead; no download.)
 
 download(days)  RELAMP_LMA_<YYYYMMDD>_level2.tar.gz from GHRC (dataset relampagolma v1, doi 10.5067/RELAMPAGO/LMA/DATA101)
                 into RAW_LMA. Needs a free NASA Earthdata account in ~/.netrc:
@@ -31,8 +32,40 @@ FNAME = re.compile(r'_(\d{8})_(\d{6})_(\d{4})\.(?:dat\.)?flash')
 
 
 def archive(day):
-    hits = sorted(C.RAW_LMA.glob(f'RELAMP_LMA_{day:%Y%m%d}_level2.tar*'))
+    if C.LMA_FORMAT == 'hlma':
+        hits = sorted(C.RAW_LMA.glob(f'LYLOUT_{day:%y%m%d}_*.nc*'))
+    else:
+        hits = sorted(C.RAW_LMA.glob(f'RELAMP_LMA_{day:%Y%m%d}_level2.tar*'))
     return hits[0] if hits else None
+
+
+def _read_hlma(path, day):
+    """Houston LMA flash-level NetCDF (EOL 619.005, pyxlma DBSCAN flashes: >= 10 sources, >= 6 stations, chi2 <= 1)
+    -> (flashes with the thesis' lmatools columns, stations). Only flash variables are read (the event arrays are large).
+    Stations: those with a non-zero event fraction that day, listed for every 10-min period of the day (the file has
+    no per-10-min station list)."""
+    import h5py
+    raw = gzip.open(path).read() if str(path).endswith('.gz') else None
+    with h5py.File(io.BytesIO(raw) if raw is not None else path, 'r') as f:
+        g = lambda k: f[k][()]
+        u = f['flash_time_start'].attrs['units']; u = u.decode() if isinstance(u, bytes) else str(u)
+        assert u.startswith('nanoseconds since '), u                       # CF time: offsets from a reference time
+        t = pd.Timestamp(u[len('nanoseconds since '):], tz='UTC') + pd.to_timedelta(g('flash_time_start').astype('int64'), unit='ns')
+        d0 = pd.Timestamp(f'{day:%Y-%m-%d}', tz='UTC')
+        lma = pd.DataFrame({'area': g('flash_area').astype(float), 'ctr_alt': g('flash_center_altitude').astype(float),
+                            'ctr_lat': g('flash_center_latitude').astype(float), 'ctr_lon': g('flash_center_longitude').astype(float),
+                            'duration': g('flash_duration').astype(float) / 1e9, 'flash_id': g('flash_id').astype('int64'),
+                            'init_alt': g('flash_init_altitude').astype(float), 'init_lat': g('flash_init_latitude').astype(float),
+                            'init_lon': g('flash_init_longitude').astype(float), 'n_points': g('flash_event_count').astype('int64'),
+                            'specific_energy': np.nan, 'start': (t - d0).total_seconds().to_numpy(),
+                            'total_energy': g('flash_energy').astype(float) * 1e9, 'volume': g('flash_volume').astype(float)})
+        codes = [b''.join(np.atleast_1d(c)).decode() for c in g('station_code')]   # (n_stations, 1) chars
+        frac = g('station_event_fraction')
+    active = [c for c, v in zip(codes, frac) if v > 0]
+    starts = pd.date_range(d0, d0 + pd.Timedelta(hours=23, minutes=50), freq='10min')
+    S = pd.DataFrame([{'start': s, 'station': c, 'name': c, 'sources': 0, 'pct': np.nan, 'active': 'A'} for s in starts for c in active],
+                     columns=['start', 'station', 'name', 'sources', 'pct', 'active'])
+    return lma, S
 
 
 def download(days):
@@ -70,6 +103,9 @@ def read_day(day):
     import h5py
     rows, sta = [], []
     d0 = pd.Timestamp(f'{day:%Y-%m-%d}', tz='UTC')
+    if C.LMA_FORMAT == 'hlma':
+        lma, S = _read_hlma(path, day)
+        return _finish(lma, S, d0, out, ff, fs)
     with tarfile.open(path) as t:
         for m in t:
             if not (m.isfile() and m.name.endswith(('.h5', '.hdf5', '.h5.gz'))):
@@ -78,10 +114,18 @@ def read_day(day):
             if m.name.endswith('.gz'):
                 raw = gzip.decompress(raw)
             with h5py.File(io.BytesIO(raw), 'r') as f:
+                good = None
+                if C.LMA_CHI2_MAX is not None and 'events' in f:     # recount sources under a stricter quality rule
+                    ev = np.concatenate([e[()] for e in f['events'].values()])
+                    ok = (ev['chi2'] <= C.LMA_CHI2_MAX) & (ev['stations'] >= 6)
+                    good = pd.Series(ev['flash_id'][ok]).value_counts()
                 for _, ds in f['flashes'].items():
                     a = ds[()]
                     if len(a):
-                        rows.append(pd.DataFrame({c: a[c] for c in COLS}))
+                        df = pd.DataFrame({c: a[c] for c in COLS})
+                        if good is not None:
+                            df['n_points'] = df.flash_id.map(good).fillna(0).astype('int64')
+                        rows.append(df)
                 hit = FNAME.search(m.name)
                 if hit and 'events' in f:
                     h = list(f['events'].values())[0].attrs['header']
@@ -91,13 +135,17 @@ def read_day(day):
                         sta.append({'start': start, 'station': sid, 'name': name, 'sources': int(src), 'pct': float(pct),
                                     'active': act})
     lma = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame({c: [] for c in COLS})
+    S = pd.DataFrame(sta, columns=['start', 'station', 'name', 'sources', 'pct', 'active'])
+    return _finish(lma, S, d0, out, ff, fs)
+
+
+def _finish(lma, S, d0, out, ff, fs):
     for c in COLS:
         lma[c] = lma[c].astype('int64' if c in ('flash_id', 'n_points') else 'float64')
     lma['distance_km'] = C.haversine_km(lma.ctr_lat, lma.ctr_lon)
     lma['time'] = d0 + pd.to_timedelta(lma.start, unit='s')
     lma = lma[(lma.n_points >= C.LMA_MIN_POINTS) & (lma.distance_km <= C.RADIUS_KM)]
     lma = lma.sort_values('time', kind='stable').reset_index(drop=True)
-    S = pd.DataFrame(sta, columns=['start', 'station', 'name', 'sources', 'pct', 'active'])
     out.mkdir(parents=True, exist_ok=True)
     lma.to_parquet(ff, index=False); S.to_parquet(fs, index=False)
     return lma, S

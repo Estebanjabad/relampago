@@ -33,7 +33,12 @@ KM_PER_DEG = 6371.0 * np.pi / 180
 BASE_CELL_KM, NB = 5.0, 40              # ABI summaries on 40 x 40 cells of 5 km around the centre
 
 # ---------------------------------------------------------------- data selection
-LMA_MIN_POINTS = 5                      # LMA flashes with >= 5 located sources (GHRC level-2 release threshold)
+LMA_MIN_POINTS = int(os.environ.get('RELAMPAGO_LMA_MIN_POINTS', 5))   # LMA flashes with >= this many located sources
+                                        # (5 = GHRC level-2 release threshold, thesis; 10 = Houston LMA release rule)
+LMA_CHI2_MAX = float(os.environ['RELAMPAGO_LMA_CHI2_MAX']) if os.environ.get('RELAMPAGO_LMA_CHI2_MAX') else None
+# ^ RELAMPAGO archives only: if set, n_points counts only a flash's sources with reduced chi2 <= this and >= 6 stations
+#   (1.0 + RELAMPAGO_LMA_MIN_POINTS=10 = the Houston LMA flash rule, for site-to-site comparisons). Default: thesis counts.
+LMA_FORMAT = os.environ.get('RELAMPAGO_LMA_FORMAT', 'relampago')      # 'relampago' (GHRC level-2 tars) or 'hlma' (EOL 619.005)
 MIN_GLM_FLASHES_PER_DAY = 10            # a UTC day is used when GLM has >= 10 flashes within RADIUS_KM
 ABI_CMIP_FROM = '2019-02-01'            # 10.3 um scans from this date on are read from L2 CMIP (as the thesis' ABI file was),
 #                                         earlier ones from L1b radiances; both give the same brightness temperature grid
