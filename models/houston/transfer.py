@@ -5,6 +5,7 @@ For each target site S (the other site X):
   within    5-fold storm-group CV on S only (the reference: what S can learn from itself)
   transfer  trained on all of X, applied to S unchanged (does the model carry over?)
   pooled    5-fold storm-group CV on S, every fold trained on all of X + the training folds of S (does X help S?)
+  pooled_site  the same with the site (0 RELAMPAGO / 1 Houston) as an extra input of every model
   glm_k     baselines GLM x k, k = LMA/GLM of the training rows (within) and of X (transfer)
 Model = relampago_final_model/relampago/model.py (train/predict: offset + plain LightGBM Tweedie, background, ABI / no-ABI).
 Scores on S's minutes with an ABI scan (metrics.evaluate; log error = 10-min blocks with >= 10 LMA flashes/min),
@@ -37,6 +38,7 @@ def load(site):
     O = pd.read_parquet(d / 'objects.parquet').reset_index(drop=True)
     st = pd.read_parquet(d / 'abi_scan_times.parquet').scan_time
     T['cv_group'] = site[:3] + '_' + T.cv_group.astype(str); O['cv_group'] = site[:3] + '_' + O.cv_group.astype(str)
+    T['site'] = float(site == 'houston'); O['site'] = float(site == 'houston')
     g = sorted(T.cv_group.unique()); f = {k: i % NFOLD for i, k in enumerate(g)}
     T['fold'] = T.cv_group.map(f)
     return T, O, st
@@ -58,8 +60,15 @@ def concat(parts):
     return pd.concat([t[cols_t] for t in Ts], ignore_index=True), pd.concat([o[cols_o] for o in Os], ignore_index=True)
 
 
-def fit_predict(Ttr, Otr, Tte, Ote):
-    return M.predict(M.train(Ttr, Otr), Tte, Ote)[0]
+def fit_predict(Ttr, Otr, Tte, Ote, site_flag=False):
+    if not site_flag:
+        return M.predict(M.train(Ttr, Otr), Tte, Ote)[0]
+    keep = (M.F_ABI, M.F_GLM, M.BG_FEATURES)          # add the site as an input of all three models, then restore
+    M.F_ABI, M.F_GLM, M.BG_FEATURES = M.F_ABI + ['site'], M.F_GLM + ['site'], M.BG_FEATURES + ['site']
+    try:
+        return M.predict(M.train(Ttr, Otr), Tte, Ote)[0]
+    finally:
+        M.F_ABI, M.F_GLM, M.BG_FEATURES = keep
 
 
 def score(T, pred, st):
@@ -86,20 +95,21 @@ def main():
     for s, (T, O, st) in S.items():
         x = [k for k in S if k != s][0]; TX, OX, _ = S[x]
         t0 = time.time()
-        P = {k: np.full(len(T), np.nan) for k in ('within', 'pooled', 'glm_k_within')}
+        P = {k: np.full(len(T), np.nan) for k in ('within', 'pooled', 'pooled_site', 'glm_k_within')}
         for f in range(NFOLD):
             tr = (T.fold != f).to_numpy()
             Ttr, Otr, _ = subset(T, O, tr); Tte, Ote, ite = subset(T, O, ~tr)
             P['within'][ite] = fit_predict(Ttr, Otr, Tte, Ote)
             Tp, Op = concat([(TX, OX), (Ttr, Otr)])
             P['pooled'][ite] = fit_predict(Tp, Op, Tte, Ote)
+            P['pooled_site'][ite] = fit_predict(Tp, Op, Tte, Ote, site_flag=True)
             P['glm_k_within'][ite] = Ttr.lma.sum() / Ttr.glm.sum() * Tte.glm.to_numpy()
             print(f'  {s} fold {f} done ({time.time() - t0:.0f} s)', flush=True)
         P['transfer'] = fit_predict(TX, OX, T, O)
         P['glm_k_transfer'] = TX.lma.sum() / TX.glm.sum() * T.glm.to_numpy()
         res['scores'][s] = {k: score(T, v, st) for k, v in P.items()}
         ok = T.abi_age_min.notna().to_numpy(); Tk = T[ok].reset_index(drop=True)
-        for k in ('pooled', 'transfer', 'glm_k_within'):
+        for k in ('pooled', 'pooled_site', 'transfer', 'glm_k_within'):
             d, ci, pneg = MET.storm_bootstrap(Tk, P['within'][ok], P[k][ok])
             res['diff_vs_within'][f'{s}|{k}'] = dict(d=round(d, 3), ci=[round(float(c), 3) for c in ci], p_better=round(pneg, 3))
         pd.DataFrame({'time': T.time, 'cv_group': T.cv_group, 'lma': T.lma, 'glm': T.glm, 'has_abi': T.abi_age_min.notna(),
