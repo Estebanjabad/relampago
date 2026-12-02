@@ -1,0 +1,43 @@
+# Whitelist: only code, notebooks and docs are tracked. Everything else (data, results, caches,
+# credentials such as .netrc / .cdsapirc / .urs_cookies, shell history, .claude) stays out.
+/*
+!/.gitignore
+!/README.md
+!/*.py
+!/*.ipynb
+!/docs/
+
+# models/: code and small docs, no caches, predictions or logs
+!/models/
+/models/cache/
+/models/preds/
+/models/**/*.log
+/models/**/*.parquet
+/models/**/*.nc
+/models/**/*.npz
+/models/**/*.npy
+/models/**/*.zip
+
+# viewer: code and page, not the generated data
+!/storm_viewer/
+/storm_viewer/iterations/
+/storm_viewer/iterations_archive_old_abi/
+/storm_viewer/overlays/
+/storm_viewer/site/*.json
+
+# final model package: code and docs only
+!/relampago_final_model/
+/relampago_final_model/**/*.parquet
+/relampago_final_model/**/*.npz
+/relampago_final_model/**/*.csv
+
+!/radar_for_your_computer/
+!/era5/
+/era5/*
+!/era5/download_era5.py
+
+__pycache__/
+.ipynb_checkpoints/
+
+# recovered shell-command dump: not code, may hold personal details
+/models/recovered/all_bash.txt

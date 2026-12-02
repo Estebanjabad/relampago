@@ -1,0 +1,14 @@
+# the model (final_model.py, pipeline.py cv/train/predict)
+lightgbm==4.7.0
+pandas>=2.2
+numpy>=2.0
+pyarrow>=15
+scipy>=1.11
+joblib>=1.3
+# building from the raw archive files (pipeline.py download/build); tested versions in README
+xarray>=2024.1
+h5netcdf>=1.3
+h5py>=3.10
+fsspec>=2024.2
+aiohttp>=3.9
+pyresample>=1.27

@@ -1,0 +1,292 @@
+<style>
+/* Findings view: one section per thesis result; figure, table, short takeaway. Same tokens as the viewer. */
+:root { --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; } }
+:root[data-theme="dark"] { --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; }
+nav.tabs { display: flex; gap: 4px; margin-top: 14px; border-bottom: 1px solid var(--rule); }
+nav.tabs a { font: 500 14px var(--f-body); color: var(--ink-2); text-decoration: none; padding: 8px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+nav.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--model); }
+nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px; }
+.fnd { padding-block: 18px 56px; display: flex; flex-direction: column; gap: 18px; }
+.fnd section.f { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 16px 18px 14px; min-width: 0; }
+.fnd h2 { font-size: 1.15rem; margin: 0 0 4px; text-wrap: balance; }
+.fnd .take { color: var(--ink-2); max-width: 75ch; margin: 4px 0 12px; }
+.fnd .take b { color: var(--ink); font-weight: 600; }
+.fnd h3 { font: 600 13px var(--f-body); color: var(--ink-2); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+.fnd .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 22px; }
+.fnd .grid2 > * { min-width: 0; }
+.fnd .src { color: var(--ink-3); font-size: 12px; margin: 8px 0 0; }
+.fnd .fchart { position: relative; width: 100%; }
+.fnd .fchart svg { display: block; width: 100%; height: auto; }
+.fnd .fchart text { fill: var(--ink-3); font-family: var(--f-mono); font-size: 11px; }
+.fnd .fchart text.lab { fill: var(--ink-2); font-family: var(--f-body); font-size: 12px; }
+.fnd .keys { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); margin: 2px 0 6px; }
+.fnd .keys span { display: inline-flex; align-items: center; gap: 6px; }
+.fnd td.pos { color: var(--warn); } .fnd td.neg { color: var(--good); }
+.fnd tr.hl td { background: color-mix(in srgb, var(--model) 9%, transparent); }
+.fnd ol.pipe { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 10px; counter-reset: step; }
+.fnd ol.pipe li { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start; counter-increment: step; }
+.fnd ol.pipe li::before { content: counter(step); font: 600 13px var(--f-mono); color: var(--model); border: 1.5px solid var(--model); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; }
+.fnd ol.pipe b { font-weight: 600; } .fnd ol.pipe p { margin: 2px 0 0; color: var(--ink-2); max-width: 80ch; }
+.fnd .defs { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; color: var(--ink-2); }
+.fnd .defs dt { font-weight: 600; color: var(--ink); } .fnd .defs dd { margin: 0; }
+@media (max-width: 520px) { .fnd .defs { grid-template-columns: 1fr; } .fnd .defs dd { margin-bottom: 6px; } }
+</style>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, kids = []) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); for (const c of [].concat(kids)) e.append(c); return e; };
+  const sv = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const txt = (s) => document.createTextNode(s);
+  const f = (v, d = 3) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const sgn = (v, d = 3) => v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v), d);
+  const html = (s) => { const t = document.createElement('template'); t.innerHTML = s; return t.content; };
+  let F = null, rendered = false;
+
+  // ---------- shared pieces
+  function section(id, title, take, ...kids) {
+    const s = el('section', { class: 'f', id: 'f-' + id });
+    s.append(el('h2', {}, title));
+    if (take) { const p = el('p', { class: 'take' }); p.append(html(take)); s.append(p); }
+    kids.flat().forEach(k => k && s.append(k));
+    return s;
+  }
+  function table(cols, rows, opts = {}) {
+    const t = el('table'); const tr = el('tr');
+    cols.forEach(c => tr.append(el('th', { scope: 'col', ...(c.title ? { title: c.title } : {}) }, c.label)));
+    t.append(el('thead', {}, tr)); const tb = el('tbody');
+    rows.forEach(r => {
+      const row = el('tr', opts.hl && opts.hl(r) ? { class: 'hl' } : {});
+      cols.forEach(c => { const v = c.get(r); const td = el('td', c.cls ? { class: c.cls(r) || '' } : {}); td.append(v instanceof Node ? v : txt(v ?? '–')); row.append(td); });
+      tb.append(row);
+    });
+    t.append(tb); return el('div', { class: 'tablebox' }, t);
+  }
+  function tipFor(box) { const t = el('div', { class: 'tip', hidden: '' }); box.append(t); return t; }
+  function showTip(tip, box, x, lines) {
+    tip.innerHTML = ''; lines.forEach((l, i) => { const d = el('div', { class: i === 0 ? 't' : 'r' }); if (i === 0) d.textContent = l; else { d.append(el('span', {}, l[0]), el('b', {}, l[1])); } tip.append(d); });
+    tip.hidden = false; const bw = box.clientWidth, tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(x + 12, bw - tw)) + 'px'; tip.style.top = '4px';
+    if (x + 12 + tw > bw) tip.style.left = Math.max(0, x - tw - 12) + 'px';
+  }
+  const widthOf = box => Math.max(300, box.clientWidth || 640);
+
+  // horizontal bars with optional CI whiskers. rows: {label, v, lo, hi, tip:[...]}
+  function hbars(rows, { fmt = v => f(v), zero = 0, unit = '', color = 'var(--model)' } = {}) {
+    const box = el('div', { class: 'fchart' });
+    requestAnimationFrame(() => {
+      const W = widthOf(box), lw = Math.min(210, W * 0.42), rowH = 26, H = rows.length * rowH + 26, M = { l: lw, r: 50, t: 4, b: 22 };
+      const vals = rows.flatMap(r => [r.v, r.lo, r.hi, zero]).filter(v => v != null && isFinite(v));
+      let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.06 || 0.01; lo -= pad; hi += pad;
+      const X = v => M.l + (W - M.l - M.r) * (v - lo) / (hi - lo);
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+      const ticks = niceTicks(lo, hi, 5);
+      ticks.forEach(t => { svg.append(sv('line', { x1: X(t), x2: X(t), y1: M.t, y2: H - M.b, stroke: 'var(--grid)' })); const tx = sv('text', { x: X(t), y: H - 6, 'text-anchor': 'middle' }); tx.textContent = fmt(t) + unit; svg.append(tx); });
+      svg.append(sv('line', { x1: X(zero), x2: X(zero), y1: M.t, y2: H - M.b, stroke: 'var(--ink-3)' }));
+      rows.forEach((r, i) => {
+        const y = M.t + i * rowH + rowH / 2;
+        const lab = sv('text', { x: M.l - 8, y: y + 4, 'text-anchor': 'end', class: 'lab' }); lab.textContent = r.label; svg.append(lab);
+        if (r.v == null) return;
+        const x0 = X(zero), x1 = X(r.v), h = 12;
+        svg.append(sv('rect', { x: Math.min(x0, x1), y: y - h / 2, width: Math.max(1.5, Math.abs(x1 - x0)), height: h, rx: 3, fill: r.color || color }));
+        if (r.lo != null && r.hi != null) { svg.append(sv('line', { x1: X(r.lo), x2: X(r.hi), y1: y, y2: y, stroke: 'var(--ink)', 'stroke-width': 1.5 })); [r.lo, r.hi].forEach(v => svg.append(sv('line', { x1: X(v), x2: X(v), y1: y - 4, y2: y + 4, stroke: 'var(--ink)', 'stroke-width': 1.5 }))); }
+        const vt = sv('text', { x: Math.max(x1, r.hi != null ? X(r.hi) : x1, x0) + 6, y: y + 4 }); vt.textContent = fmt(r.v) + unit; svg.append(vt);
+        const hit = sv('rect', { x: 0, y: y - rowH / 2, width: W, height: rowH, fill: 'transparent' });
+        hit.addEventListener('pointermove', e => showTip(tip, box, e.clientX - box.getBoundingClientRect().left, [r.label, ...(r.tip || [['value', fmt(r.v) + unit]])]));
+        hit.addEventListener('pointerleave', () => tip.hidden = true); svg.append(hit);
+      });
+      box.prepend(svg);
+    });
+    const tip = tipFor(box); return box;
+  }
+  function niceTicks(lo, hi, n) {
+    const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / p;
+    const st = (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p; const t = [];
+    for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) t.push(+v.toFixed(10)); return t;
+  }
+  // multi-series line over categorical x. series: {name, color, dash, values[]}
+  function lines(xlabels, series, { fmt = v => f(v, 2), yzero = false, ylab = '', bands = null, height = 230, xrot = false } = {}) {
+    const box = el('div', { class: 'fchart' });
+    if (series.length > 1) { const k = el('div', { class: 'keys' }); series.forEach(s => { const sw = sv('svg', { width: 22, height: 8 }); sw.append(sv('line', { x1: 1, y1: 4, x2: 21, y2: 4, stroke: s.color, 'stroke-width': 2.5, 'stroke-linecap': 'round', ...(s.dash ? { 'stroke-dasharray': s.dash } : {}) })); k.append(el('span', {}, [sw, txt(s.name)])); }); box.append(k); }
+    const tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const W = widthOf(box), H = height + (xrot ? 50 : 0), M = { l: 46, r: 16, t: 12, b: xrot ? 78 : 26 };
+      const all = series.flatMap(s => s.values).filter(v => v != null);
+      let lo = yzero ? 0 : Math.min(...all), hi = Math.max(...all); const pad = (hi - lo) * 0.08 || 0.1; if (!yzero) lo -= pad; hi += pad;
+      const n = xlabels.length, X = i => M.l + (W - M.l - M.r) * (n === 1 ? 0.5 : i / (n - 1)), Y = v => H - M.b - (H - M.t - M.b) * (v - lo) / (hi - lo);
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+      if (bands) bands.forEach((b, i) => { if (b) svg.append(sv('rect', { x: X(i) - (X(1) - X(0)) / 2, y: M.t, width: X(1) - X(0), height: H - M.t - M.b, fill: 'var(--drop)', opacity: 0.28 })); });
+      niceTicks(lo, hi, 4).forEach(t => { svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(t), y2: Y(t), stroke: 'var(--grid)' })); const tx = sv('text', { x: M.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = fmt(t); svg.append(tx); });
+      const every = Math.ceil(n / Math.max(2, Math.floor((W - M.l) / (xrot ? 26 : 70))));
+      xlabels.forEach((l, i) => { if (i % every) return; const tx = sv('text', xrot ? { x: X(i), y: H - M.b + 12, 'text-anchor': 'end', transform: `rotate(-38 ${X(i)} ${H - M.b + 12})`, class: 'lab' } : { x: X(i), y: H - 8, 'text-anchor': 'middle' }); tx.textContent = l; svg.append(tx); });
+      if (ylab) { const t = sv('text', { x: 4, y: M.t - 2 }); t.textContent = ylab; svg.append(t); }
+      series.forEach(s => {
+        let d = ''; s.values.forEach((v, i) => { if (v == null) return; d += (d && s.values[i - 1] != null ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); });
+        svg.append(sv('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', ...(s.dash ? { 'stroke-dasharray': s.dash } : {}) }));
+        if (n <= 16) s.values.forEach((v, i) => v != null && svg.append(sv('circle', { cx: X(i), cy: Y(v), r: 4, fill: s.color, stroke: 'var(--surface)', 'stroke-width': 2 })));
+      });
+      const hair = sv('line', { y1: M.t, y2: H - M.b, stroke: 'var(--ink-3)', visibility: 'hidden' }); svg.append(hair);
+      const hit = sv('rect', { x: M.l, y: 0, width: W - M.l - M.r, height: H, fill: 'transparent' }); svg.append(hit);
+      hit.addEventListener('pointermove', e => {
+        const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) * W / r.width;
+        const i = Math.max(0, Math.min(n - 1, Math.round((sx - M.l) / ((W - M.l - M.r) / Math.max(1, n - 1)))));
+        hair.setAttribute('x1', X(i)); hair.setAttribute('x2', X(i)); hair.setAttribute('visibility', 'visible');
+        showTip(tip, box, X(i) * r.width / W, [xlabels[i], ...series.map(s => [s.name, fmt(s.values[i])])]);
+      });
+      hit.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); });
+      box.insertBefore(svg, tip);
+    });
+    return box;
+  }
+  // dots on a log ratio scale, one row per item. rows: {label, v, mark, tip}
+  function ratioDots(rows) {
+    const box = el('div', { class: 'fchart' }); const tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const W = widthOf(box), rowH = 20, M = { l: 96, r: 18, t: 6, b: 24 }, H = rows.length * rowH + M.t + M.b;
+      const lo = Math.log(0.33), hi = Math.log(2.5), X = v => M.l + (W - M.l - M.r) * (Math.log(v) - lo) / (hi - lo);
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+      svg.append(sv('rect', { x: X(0.8), y: M.t, width: X(1.25) - X(0.8), height: H - M.t - M.b, fill: 'var(--chip)' }));
+      [0.4, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2].forEach(t => { svg.append(sv('line', { x1: X(t), x2: X(t), y1: M.t, y2: H - M.b, stroke: t === 1 ? 'var(--ink-3)' : 'var(--grid)' })); const tx = sv('text', { x: X(t), y: H - 7, 'text-anchor': 'middle' }); tx.textContent = '×' + t; svg.append(tx); });
+      rows.forEach((r, i) => {
+        const y = M.t + i * rowH + rowH / 2; const lab = sv('text', { x: M.l - 8, y: y + 4, 'text-anchor': 'end', class: 'lab' }); lab.textContent = r.label; svg.append(lab);
+        const v = Math.min(2.5, Math.max(0.33, r.v));
+        svg.append(sv('line', { x1: X(1), x2: X(v), y1: y, y2: y, stroke: 'var(--rule)', 'stroke-width': 2 }));
+        svg.append(sv('circle', { cx: X(v), cy: y, r: 5, fill: r.mark ? 'var(--c2)' : 'var(--model)', stroke: 'var(--surface)', 'stroke-width': 2 }));
+        const hit = sv('rect', { x: 0, y: y - rowH / 2, width: W, height: rowH, fill: 'transparent' });
+        hit.addEventListener('pointermove', e => showTip(tip, box, e.clientX - box.getBoundingClientRect().left, [r.label, ...r.tip]));
+        hit.addEventListener('pointerleave', () => tip.hidden = true); svg.append(hit);
+      });
+      box.insertBefore(svg, tip);
+    });
+    return box;
+  }
+
+  // ---------- the sections
+  function render() {
+    const root = $('#fnd'); root.innerHTML = '';
+    const D = F.data, C = F.comparison, rowsC = C.rows, fin = rowsC.find(r => r.model === 'Final simple model'), a17 = rowsC.find(r => r.model.startsWith('17a')), gk = rowsC[0], b16 = rowsC.find(r => r.model.startsWith('16c'));
+    const intro = el('p', { class: 'take' }); intro.append(html(`The main results behind the thesis, all scored the same way: leave-one-storm-out predictions on ${D.minutes_abi.toLocaleString()} minutes with an ABI scan, ${D.storm_groups} storm groups, ${D.lma_flashes.toLocaleString()} LMA flashes within 100 km of the network centre. Only the LMA dropout documented by Lang et al. (2020) is excluded. Scores: <b>log error</b> = RMSE of log(1+flashes) over active 10-min blocks (≥ 10 flashes/min); <b>R²</b> on 15-min windows around ABI scans; <b>rise corr</b> = correlation of 10-min changes in big storms.`));
+    root.append(intro);
+
+    // 1. progress
+    const P = F.progress;
+    root.append(section('progress', 'From the first model to the final one',
+      `Log error fell from <b>${f(P[0].log_error)}</b> for the gridded starting point to <b>${f(P[P.length - 1].log_error)}</b> for the final simple model. The biggest steps were storm objects, the 5 missing storm days and the LMA network state. Every iteration is re-scored on today's minutes; iterations made before the 5 added days have no prediction on those days.`,
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'Log error ↓'), lines(P.map(p => p.label), [{ name: 'Log error', color: 'var(--model)', values: P.map(p => p.log_error) }], { fmt: v => f(v, 3), xrot: true })]),
+        el('div', {}, [el('h3', {}, 'R² (15 min) and rise corr ↑'), lines(P.map(p => p.label), [{ name: 'R² 15 min', color: 'var(--c1)', values: P.map(p => p.r2_15) }, { name: 'Rise corr', color: 'var(--c2)', dash: '6 3', values: P.map(p => p.rise_corr) }], { fmt: v => f(v, 3), xrot: true })])])));
+
+    // 2. comparison + ablation
+    const bt = C.bootstrap;
+    const comp = table([
+      { label: 'Model', get: r => r.model }, { label: 'Log error ↓', get: r => f(r.log_error) }, { label: 'Storm / within', title: 'Split of the 10-min log error into a per-storm offset and the rest', get: r => `${f(r.storm_level)} / ${f(r.within_storm)}` },
+      { label: 'R² 15 min ↑', get: r => f(r.r2_15) }, { label: 'RMSE 15 min ↓', get: r => f(r.rmse_15, 0) }, { label: 'Rise corr ↑', get: r => f(r.rise_corr, 2) },
+      { label: 'Storm total |log| ↓', get: r => f(r.storm_total) }], rowsC, { hl: r => r.model === 'Final simple model' });
+    const abl = C.ablation.filter(r => r.run !== '17a (reference)' && r.run !== 'full');
+    const ref = C.ablation.find(r => r.run === '17a (reference)');
+    const ablT = table([
+      { label: 'Change to 17a', get: r => ABL[r.run] || r.run }, { label: 'Log error', get: r => f(r['log error']) },
+      { label: 'Δ vs 17a [95% CI]', get: r => `${sgn(r['d log'])} [${sgn(r['CI lo'])}, ${sgn(r['CI hi'])}]`, cls: r => r['d log'] > 0.005 ? 'pos' : (r['CI hi'] < 0 ? 'neg' : '') },
+      { label: 'Rise corr', get: r => `${f(r['rise corr'], 3)} (${sgn(r['rise corr'] - ref['rise corr'], 3)})` }, { label: 'R² 15 min', get: r => f(r['R2 15min']) },
+      { label: 'Kept?', get: r => r['keep?'] === 'yes' ? 'yes' : 'no' }], abl.sort((a, b) => a['d log'] - b['d log']));
+    root.append(section('compare', 'The final simple model',
+      `One storm-object model, trained once. It keeps most of the gain over the simplest baseline (<b>${f(gk.log_error)} → ${f(fin.log_error)}</b>, Δ ${sgn(bt.final_vs_glmk.d)} [${sgn(bt.final_vs_glmk.lo)}, ${sgn(bt.final_vs_glmk.hi)}]) and is ${sgn(bt.final_vs_16c.d)} from the best three-model blend [${sgn(bt.final_vs_16c.lo)}, ${sgn(bt.final_vs_16c.hi)}]. Each simplification was kept only if log error rose by less than 0.005 and rise corr fell by less than 0.01.`,
+      comp, el('h3', {}, 'Ablation: one change at a time from 17a'), ablT,
+      el('p', { class: 'src' }, 'Δ and CI: storm bootstrap of the 10-min log error (1,000 resamples of storm groups). Rows are separate retrains; the final model combines the kept changes. Code: models/ablate.py, models/eval_final.py.')));
+
+    // 3. how it works
+    root.append(section('how', 'How the final model works', `What happens to one minute of data, in order. Each step lists why it is there.`, howItWorks(D)));
+
+    // 4. drivers
+    const G = F.drivers;
+    root.append(section('drivers', 'What the model relies on',
+      `Each bar is a full retrain without one group of inputs: how much worse the log error gets. <b>GLM rate and its history</b> and <b>storm geometry</b> (distance from the LMA network) carry the model; the <b>LMA network state</b> is the next most important input. Regional context and time of day add nothing.`,
+      hbars(G.groups.map(g => ({ label: g.group, v: g.d_log, lo: g.lo, hi: g.hi, tip: [['Δ log error', sgn(g.d_log)], ['95% CI', `${sgn(g.lo)} to ${sgn(g.hi)}`], ['Δ rise corr', sgn(g.d_rise)]] })), { fmt: v => sgn(v) }),
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'LMA flashes per GLM flash vs distance of the storm'), lines(G.k_by_distance.map(r => r.bin.replace(/[(\]]/g, '').replace(', ', '–') + ' km'), [{ name: 'LMA per GLM flash', color: 'var(--model)', values: G.k_by_distance.map(r => r.k) }], { yzero: true })]),
+        el('div', {}, [el('h3', {}, 'LMA flashes per GLM flash vs working LMA stations'), lines(G.k_by_stations.map(r => r.stations + ' st.'), [{ name: 'LMA per GLM flash', color: 'var(--model)', values: G.k_by_stations.map(r => r.k) }], { yzero: true })])]),
+      el('p', { class: 'src' }, 'Curves are observed ratios (storm objects by nearest GLM-flash distance; minutes by the day’s working stations), the relations the model has to learn.')));
+
+    // 5. LMA truth
+    const LT = F.lma_truth, sizes = LT.sizes, cols = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'], big = LT.large_flash_test;
+    root.append(section('lma', 'The LMA is not an absolute truth',
+      `Seen against GLM (which views the whole area the same way), the LMA counts <b>small flashes ${f(LT.range_size[0][sizes[0]] / LT.range_size[LT.range_size.length - 1][sizes[0]], 1)}× more often near the centre than at 80–100 km</b>; flashes of 50 km² and more are counted about equally everywhere. Restricting the truth to flashes ≥ 5 km² halves the storm-to-storm spread of LMA/GLM (${f(big.truth_spread_all)} → ${f(big.truth_spread_big)}) but leaves the model error unchanged (${f(big.model_all.total)} vs ${f(big.model_big.total)} on the same blocks): the model already absorbs the predictable range and network effects.`,
+      lines(LT.range_size.map(r => r.ring), sizes.map((s, i) => ({ name: s, color: cols[i], values: LT.range_size.map(r => r[s]) })), { yzero: true, ylab: 'LMA flashes per GLM flash' }),
+      table([{ label: 'Distance', get: r => r.ring }, ...sizes.map(s => ({ label: s, get: r => f(r[s], 2) })), { label: 'All', get: r => f(r.all, 2) }, { label: 'Sources per flash', get: r => f(r.sources, 0) }], LT.range_size),
+      el('h3', {}, 'Large-flash truth test'),
+      table([{ label: 'Truth', get: r => r[0] }, { label: 'Spread of storm log LMA/GLM', get: r => f(r[1]) }, { label: 'Model log error', get: r => f(r[2].total) }, { label: 'Storm / within', get: r => `${f(r[2].storm)} / ${f(r[2].within)}` }, { label: 'Counting-noise floor', get: r => f(r[2].floor) }, { label: 'Storms off by > ×1.25', get: r => `${r[3]} of ${big.n_storms}` }],
+        [['All flashes', big.truth_spread_all, big.model_all, big.storms_off_125[0]], ['Flashes ≥ 5 km²', big.truth_spread_big, big.model_big, big.storms_off_125[1]]]),
+      el('p', { class: 'src' }, 'Range table: all minutes of the study, flashes within 100 km. Large-flash test: ' + big.source + '.')));
+
+    // 6. GLM DE
+    const DE = F.glm_de;
+    root.append(section('de', 'GLM misses small flashes and some storms',
+      `GLM detects <b>${f(DE.overall * 100, 0)}%</b> of LMA flashes overall, from ${f(DE.by_size[0].de * 100, 0)}% of flashes under 1 km² to ${f(DE.by_size[DE.by_size.length - 1].de * 100, 0)}% of flashes of 50 km² and more. Per storm the detection efficiency ranges widely, and the model corrects much of it: low-detection storms are not automatically under-predicted.`,
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'Detection efficiency by LMA flash size (km²)'), hbars(DE.by_size.map(r => ({ label: r.size + ' km²', v: r.de * 100, tip: [['detected', f(r.de * 100, 0) + '%'], ['LMA flashes', r.n.toLocaleString()]] })), { fmt: v => f(v, 0), unit: '%' })]),
+        el('div', {}, [el('h3', {}, 'Per storm: detection efficiency vs final model total'), table([{ label: 'Storm', get: r => r.storm }, { label: 'GLM DE', get: r => r.de == null ? '–' : f(r.de * 100, 0) + '%' }, { label: 'Model / LMA', get: r => '×' + f(r.ratio, 2) }], DE.per_storm.filter(r => r.de != null).sort((a, b) => a.de - b.de))])]),
+      el('p', { class: 'src' }, DE.source + '.')));
+
+    // 7. dropouts
+    const DR = F.dropouts, rr = DR.rows;
+    root.append(section('dropouts', 'LMA station dropouts: only the documented case is removed',
+      `On 2019-01-25 the network briefly fell to 6 stations (${DR.paper}). The share of sources heard by 7 or more stations collapses and the LMA flash count drops while GLM keeps rising. Those 30 minutes are the only dropout excluded. A statistical rule flagged ${DR.flagged_statistical} files, but ${DR.flagged_to7} of them were drops to 7 stations, which Lang et al. still consider usable, so they were put back.`,
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'Share of sources heard by ≥ 7 stations'), lines(rr.map(r => r.t), [{ name: 'Share ≥ 7 stations', color: 'var(--model)', values: rr.map(r => r.share7) }], { yzero: true, bands: rr.map(r => r.dropout), fmt: v => f(v, 2) })]),
+        el('div', {}, [el('h3', {}, 'Flashes per 10 min'), lines(rr.map(r => r.t), [{ name: 'LMA', color: 'var(--lma)', values: rr.map(r => r.lma) }, { name: 'GLM', color: 'var(--glm)', dash: '2 3', values: rr.map(r => r.glm) }], { yzero: true, bands: rr.map(r => r.dropout), fmt: v => f(v, 0) })])]),
+      el('p', { class: 'src' }, 'Amber: the excluded files (data_clean/lma_unreliable_periods_paper.csv). Times UTC.')));
+
+    // 8. errors
+    const E = F.errors, st = E.storms;
+    root.append(section('errors', 'Where the error remains',
+      `Of the final model's 10-min log error, the per-storm offset is <b>${f(E.storm_level)}</b> and the within-storm part <b>${f(E.within_storm)}</b>. Timing is right; what is left is mostly a storm-level factor that neither GLM, ABI nor radar shows. The clearest under-predicted storms are of two kinds: <b>GLM-blind deep storms</b> (2018-12-11, 2019-02-22: LMA/GLM about 10, GLM detection 14–32%, echo 3–4 km above the −40 °C level) and a <b>shallow warm-topped storm</b> (2018-12-20) that the model scales down because of its warm ABI tops.`,
+      ratioDots(st.map(r => ({ label: r.storm, v: r.ratio, mark: r.ratio < 0.8, tip: [['model / LMA', '×' + f(r.ratio, 2)], ['LMA flashes', r.lma.toLocaleString()], ['LMA / GLM', f(r.lma_glm, 1)], ['GLM detection', r.de == null ? '–' : f(r.de * 100, 0) + '%'], ['distance', r.dist == null ? '–' : f(r.dist, 0) + ' km'], ['30-dBZ top above −40 °C', r.top30_m40 == null ? '–' : f(r.top30_m40, 1) + ' km']] }))),
+      el('p', { class: 'src' }, 'Storm totals, final model / LMA, storms with ≥ 1,000 LMA flashes; grey band = within ×1.25; orange = under ×0.8.')));
+
+    // 9. negatives
+    root.append(section('negative', 'What did not help', `Ideas that were tested and not adopted, with the result as measured. Several are thesis findings in themselves.`,
+      table([{ label: 'Idea', get: r => r.what }, { label: 'Result (Δ log error unless stated)', get: r => r.result }, { label: 'Why', get: r => r.why }], F.negative)));
+  }
+  const ABL = { seeds1: '1 seed instead of 3', offset: 'GLM-offset variant only', plain: 'No-offset variant only', no_regional: 'Without regional context',
+    no_time: 'Without time of day', no_extra_abi: 'Without extra ABI channels', no_l2: 'Without GLM L2 detail', no_abi_c13: 'Without ABI 10.3 µm cold tops',
+    no_size_energy: 'Without GLM flash size/energy', no_network: 'Without LMA network state', no_geometry: 'Without geometry (distance)',
+    no_glm_rate: 'Without GLM rate history', glm_only: 'GLM-only model (no ABI at all)', bg_simple: 'Background from regional GLM rate only' };
+
+  function howItWorks(D) {
+    const steps = [
+      ['Storm objects from GLM', 'Every minute, GLM flashes of the last 10 minutes are linked into storm objects (flashes within a few km of each other), tracked from minute to minute. A storm object is the unit the model predicts for, so a storm far from the LMA network and one near it get their own distance and their own correction.'],
+      ['LMA flashes assigned to objects', 'Each LMA flash within 100 km goes to the nearest storm object; flashes far from every object form a small regional background (under 1% of LMA flashes). The model learns LMA flashes per object per minute.'],
+      ['Inputs per object and minute', 'GLM rate now and over the last 2–20 minutes, its trend and the storm’s age; flash size and energy; GLM L2 detail (flash extent density, smallest flash area); distance from the network centre and storm spread; ABI cloud-top temperatures around the object; the number of working LMA stations that day and hour.'],
+      ['LightGBM with a GLM offset', 'A Tweedie gradient-boosting model starts from the GLM rate times the average LMA/GLM ratio and learns a multiplicative correction from the inputs. Tweedie suits counts with many zeros and a heavy tail.'],
+      ['Sum to a regional rate', 'The object predictions are summed with the background prediction to give LMA flashes per minute within 100 km. Minutes without a recent ABI scan use the same model without the ABI inputs.'],
+      ['Leave one storm out', `Each storm group (${D.storm_groups}) is predicted by a model trained on all other storms, with a 60-minute gap, so every score is an out-of-sample score for a storm the model never saw.`],
+    ];
+    const ol = el('ol', { class: 'pipe' });
+    steps.forEach(([t, p]) => ol.append(el('li', {}, el('div', {}, [el('b', {}, t), el('p', {}, p)]))));
+    const defs = el('dl', { class: 'defs' });
+    [['Log error', 'RMSE of log(1 + flashes) over 10-min blocks with at least 100 LMA flashes. Treats a factor-2 miss the same in small and big storms.'],
+     ['Storm / within', 'Log error split into each storm’s average offset (level) and the variation around it (shape).'],
+     ['R² and RMSE 15 min', 'On 15-min windows around each ABI scan, in flashes; dominated by the biggest storms.'],
+     ['Rise corr', 'Correlation of predicted and observed changes between consecutive 10-min blocks when either has ≥ 20 flashes/min.'],
+     ['Storm bootstrap', 'Storm groups resampled 1,000 times to give a 95% interval for a difference in log error.']].forEach(([k, v]) => { defs.append(el('dt', {}, k), el('dd', {}, v)); });
+    return [ol, el('h3', {}, 'Scores used throughout'), defs];
+  }
+
+  // ---------- routing between the two views
+  function route() {
+    const fnd = location.hash === '#findings';
+    $('#view-storms').hidden = fnd; $('#view-findings').hidden = !fnd;
+    $('#tab-storms').toggleAttribute('aria-current', !fnd); $('#tab-findings').toggleAttribute('aria-current', fnd);
+    if (fnd) { $('#tab-findings').setAttribute('aria-current', 'page'); } else { $('#tab-storms').setAttribute('aria-current', 'page'); }
+    if (fnd && !F) fetch('findings.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(d => { F = d; render(); rendered = true; })
+      .catch(e => { $('#fnd').textContent = 'Could not load findings.json (' + e.message + '). Rebuild it with models/findings/build_findings.py and republish.'; });
+    else if (fnd && F && !rendered) { render(); rendered = true; }
+    if (!fnd) window.dispatchEvent(new Event('resize'));
+  }
+  let rz; window.addEventListener('resize', () => { if (F && location.hash === '#findings') { clearTimeout(rz); rz = setTimeout(render, 200); } });
+  window.addEventListener('hashchange', route); route();
+})();
+</script>

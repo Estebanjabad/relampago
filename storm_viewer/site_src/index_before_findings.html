@@ -1,0 +1,339 @@
+<title>RELAMPAGO Storm Viewer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: a field-campaign logbook. Sticky instrument bar on top, then one full-width card per storm event,
+   each a strip chart of flashes per minute (LMA truth vs model vs raw GLM). */
+:root {
+  --bg: #f6f7f8; --surface: #fcfcfb; --ink: #0f1419; --ink-2: #4b5560; --ink-3: #7a838c;
+  --rule: #dfe3e7; --grid: #e9ecef; --chip: #eef1f4;
+  --lma: #eb6834; --model: #2a78d6; --compare: #1baf7a; --glm: #8a939b;
+  --good: #1a7f37; --warn: #b35900; --drop: #e0a100;
+  --f-display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121416; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8d9196;
+  --rule: #2e3236; --grid: #26292c; --chip: #24282c;
+  --lma: #d95926; --model: #3987e5; --compare: #199e70; --glm: #8f969c;
+  --good: #4ac26b; --warn: #e0943a; --drop: #d4a017; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121416; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8d9196;
+  --rule: #2e3236; --grid: #26292c; --chip: #24282c;
+  --lma: #d95926; --model: #3987e5; --compare: #199e70; --glm: #8f969c;
+  --good: #4ac26b; --warn: #e0943a; --drop: #d4a017; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.45; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.top { padding-block: 28px 14px; }
+h1 { font-family: var(--f-display); font-weight: 600; font-size: 1.75rem; letter-spacing: -0.01em; margin: 0 0 6px; text-wrap: balance; }
+.lede { color: var(--ink-2); max-width: 70ch; margin: 0; }
+.meta { color: var(--ink-3); font-family: var(--f-mono); font-size: 12px; margin-top: 8px; }
+
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--rule); }
+.bar .wrap { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; padding-block: 10px; }
+.ctl { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ctl label, .ctl .lab { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px; max-width: 100%; }
+select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--model); outline-offset: 2px; }
+.check { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink-2); padding-bottom: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-left: auto; padding-bottom: 5px; font-size: 13px; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key svg { flex: none; }
+
+section.summary { padding-block: 18px 6px; }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 1.1rem; margin: 0 0 8px; }
+.tablebox { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 220px; }
+th { font-weight: 500; color: var(--ink-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+td { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+td:first-child { font-family: var(--f-body); }
+td .desc { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; max-width: 60ch; }
+tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--model); }
+tr.cmp td:first-child { box-shadow: inset 3px 0 0 var(--compare); }
+tr:last-child td { border-bottom: 0; }
+.hint { color: var(--ink-3); font-size: 12px; margin: 6px 0 0; max-width: 90ch; }
+
+main { padding-block: 14px 48px; display: flex; flex-direction: column; gap: 14px; }
+.count { color: var(--ink-3); font-size: 13px; }
+article.ev { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px 8px; position: relative; min-width: 0; }
+.evhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.evhead h3 { font-family: var(--f-display); font-weight: 600; font-size: 1rem; margin: 0; }
+.evhead .grp { color: var(--ink-3); font-size: 12px; font-family: var(--f-mono); }
+.stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.chip { background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.chip b { color: var(--ink); font-weight: 600; font-family: var(--f-mono); }
+.chip.warn b { color: var(--warn); }
+.chip.good b { color: var(--good); }
+.chip.drop { background: color-mix(in srgb, var(--drop) 22%, var(--chip)); }
+.tip .dropnote { color: var(--ink-2); font-size: 11px; margin-top: 3px; border-top: 1px solid var(--grid); padding-top: 3px; }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.chart text { fill: var(--ink-3); font-family: var(--f-mono); font-size: 11px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); min-width: 150px; z-index: 2; }
+.tip .t { color: var(--ink-3); font-family: var(--f-mono); margin-bottom: 3px; }
+.tip .r { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.tip .r span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.tip .r b { font-family: var(--f-mono); font-weight: 500; color: var(--ink); }
+.status { color: var(--ink-2); padding: 24px 0; }
+@media (max-width: 640px) { h1 { font-size: 1.4rem; } .legend { margin-left: 0; } }
+@media (prefers-reduced-motion: no-preference) { article.ev { transition: border-color .15s; } article.ev:hover { border-color: var(--ink-3); } }
+</style>
+
+<header class="top"><div class="wrap">
+  <h1>RELAMPAGO storm viewer</h1>
+  <p class="lede">Flash rate for every satellite storm event within 100&nbsp;km of the Córdoba LMA, December 2018 – April 2019: LMA truth, raw GLM, and the model's out-of-fold estimate. Pick an iteration to see how each model version tracks each storm.</p>
+  <div class="meta" id="built">Loading…</div>
+</div></header>
+
+<div class="bar"><div class="wrap">
+  <div class="ctl"><label for="itsel">Model iteration</label><select id="itsel"></select></div>
+  <div class="ctl"><label for="cmpsel">Compare with</label><select id="cmpsel"></select></div>
+  <div class="ctl"><label for="smsel">Smoothing</label>
+    <select id="smsel"><option value="1">1 min</option><option value="5" selected>5 min</option><option value="15">15 min</option></select></div>
+  <div class="ctl"><label for="sortsel">Order</label>
+    <select id="sortsel"><option value="date">By date</option><option value="size">Largest storms first</option><option value="err">Worst model total first</option></select></div>
+  <label class="check" for="bigonly"><input type="checkbox" id="bigonly"> Only storms with ≥ 5,000 LMA flashes</label>
+  <div class="legend" aria-label="Legend">
+    <span class="key"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--lma)" stroke-width="2.5" stroke-linecap="round"/></svg>LMA (truth)</span>
+    <span class="key"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--model)" stroke-width="2.5" stroke-linecap="round"/></svg><span id="lg-model">Model</span></span>
+    <span class="key" id="lg-cmp-wrap" hidden><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--compare)" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round"/></svg><span id="lg-cmp">Compare</span></span>
+    <span class="key"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--glm)" stroke-width="2" stroke-dasharray="1.5 3" stroke-linecap="round"/></svg>Raw GLM</span>
+    <span class="key"><svg width="16" height="10"><rect x="1" y="0" width="14" height="10" rx="2" fill="var(--drop)" opacity="0.35"/></svg>LMA station dropout</span>
+    <span class="key"><svg width="16" height="10"><rect x="1" y="0" width="14" height="10" rx="2" fill="var(--grid)"/></svg>No ABI scan</span>
+  </div>
+</div></div>
+
+<section class="summary"><div class="wrap">
+  <h2>Iterations</h2>
+  <div class="tablebox"><table id="ittable" aria-label="Scores per model iteration"><thead><tr>
+    <th scope="col">Iteration</th><th scope="col" title="RMSE of log(1+count), active 10-min blocks; lower is better">Log error ↓</th>
+    <th scope="col" title="15-min windows centred on ABI scans">RMSE 15 min ↓</th><th scope="col">RMSE w/o 01‑25 ↓</th>
+    <th scope="col">R² 15 min ↑</th><th scope="col" title="Correlation of predicted vs observed 10-min changes in big storms">Rise corr ↑</th>
+    <th scope="col" title="Median predicted / observed share of rises ≥ 10 flashes/min">Rise captured</th><th scope="col">Total pred/obs</th>
+  </tr></thead><tbody></tbody></table></div>
+  <p class="hint" id="notes"></p>
+</div></section>
+
+<main class="wrap" id="events"><div class="status" id="status">Loading storm events…</div></main>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, ns) => { const e = ns ? document.createElementNS(NS, tag) : document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const fmt = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
+  const pad = n => String(n).padStart(2, '0');
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const hhmm = d => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  const dlabel = d => `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  let DATA, state = { it: null, cmp: '', sm: 5, sort: 'date', big: false };
+  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+
+  // centred moving average over w minutes, within contiguous runs of minutes; nulls stay null
+  function smooth(m, v, w) {
+    const n = v.length, out = new Array(n).fill(null);
+    if (w <= 1) return v.slice();
+    const h = Math.floor(w / 2);
+    let s = 0;
+    while (s < n) {
+      let e = s; while (e + 1 < n && m[e + 1] === m[e] + 1) e++;
+      for (let i = s; i <= e; i++) {
+        let sum = 0, c = 0;
+        for (let j = Math.max(s, i - h); j <= Math.min(e, i + h); j++) if (v[j] != null) { sum += v[j]; c++; }
+        out[i] = (v[i] == null || c === 0) ? null : sum / c;
+      }
+      s = e + 1;
+    }
+    return out;
+  }
+  function niceMax(x) {
+    if (!(x > 0)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(x))), r = x / p;
+    const step = r <= 1 ? 1 : r <= 2 ? 2 : r <= 5 ? 5 : 10;
+    return step * p;
+  }
+  function yTicks(max) {
+    const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / p;
+    const step = (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p;
+    const t = []; for (let v = 0; v <= max + 1e-9; v += step) t.push(v); return { t, top: t[t.length - 1] };
+  }
+
+  function eventStats(ev, it) {
+    const p = ev.pred[it] || [];
+    let lma = 0, pr = 0, nP = 0;
+    for (let i = 0; i < ev.lma.length; i++) if (p[i] != null) { lma += ev.lma[i]; pr += p[i]; nP++; }
+    return { lmaTot: ev.lma.reduce((a, b) => a + b, 0), lmaCov: lma, pred: pr, ratio: lma > 0 ? pr / lma : null, cover: nP / ev.lma.length };
+  }
+
+  function buildControls() {
+    const its = DATA.iterations;
+    const itsel = $('#itsel'), cmpsel = $('#cmpsel');
+    itsel.innerHTML = ''; cmpsel.innerHTML = '';
+    cmpsel.append(new Option('None', ''));
+    its.forEach(m => { itsel.append(new Option(m.name, m.id)); cmpsel.append(new Option(m.name, m.id)); });
+    const saved = store.get('rsv-it');
+    state.it = its.some(m => m.id === saved) ? saved : its[its.length - 1].id;
+    itsel.value = state.it;
+    const sm = store.get('rsv-sm'); if (sm) { state.sm = +sm; $('#smsel').value = sm; }
+    itsel.onchange = () => { state.it = itsel.value; store.set('rsv-it', state.it); renderAll(); };
+    cmpsel.onchange = () => { state.cmp = cmpsel.value; renderAll(); };
+    $('#smsel').onchange = e => { state.sm = +e.target.value; store.set('rsv-sm', e.target.value); renderAll(); };
+    $('#sortsel').onchange = e => { state.sort = e.target.value; renderAll(); };
+    $('#bigonly').onchange = e => { state.big = e.target.checked; renderAll(); };
+  }
+
+  function renderTable() {
+    const tb = $('#ittable tbody'); tb.innerHTML = '';
+    for (const m of DATA.iterations) {
+      const x = m.metrics || {}, tr = el('tr');
+      if (m.id === state.it) tr.className = 'sel'; else if (m.id === state.cmp) tr.className = 'cmp';
+      const c0 = el('td'), nm = el('span'); nm.textContent = m.name; const ds = el('span', { class: 'desc' }); ds.textContent = m.description || '';
+      c0.append(nm, ds); tr.append(c0);
+      for (const [k, d] of [['logRMSE_10min_active', 3], ['RMSE_15min', 0], ['RMSE_15min_no_0125', 0], ['R2_15min', 3], ['rise_corr_big', 2], ['rise_captured_median', 2], ['sum_ratio', 2]]) {
+        const td = el('td'); td.textContent = fmt(x[k], d); tr.append(td);
+      }
+      tb.append(tr);
+    }
+    $('#notes').textContent = DATA.notes;
+  }
+
+  function chart(container, ev) {
+    container.innerHTML = '';
+    const W = Math.max(320, container.clientWidth || 900), H = Math.round(Math.min(300, Math.max(190, W * 0.26)));
+    const M = { l: 44, r: 12, t: 10, b: 26 };
+    const t0 = new Date(ev.t0).getTime();
+    const m = ev.m, n = m.length, span = Math.max(1, m[n - 1]);
+    const series = [
+      { key: 'glm', v: smooth(m, ev.glm, state.sm), color: 'var(--glm)', w: 1.6, dash: '1.5 3.5', label: 'Raw GLM' },
+      { key: 'lma', v: smooth(m, ev.lma, state.sm), color: 'var(--lma)', w: 2.2, dash: '', label: 'LMA' },
+    ];
+    if (state.cmp && ev.pred[state.cmp]) series.push({ key: 'cmp', v: smooth(m, ev.pred[state.cmp], state.sm), color: 'var(--compare)', w: 1.8, dash: '6 3', label: nameOf(state.cmp) });
+    if (ev.pred[state.it]) series.push({ key: 'model', v: smooth(m, ev.pred[state.it], state.sm), color: 'var(--model)', w: 2.2, dash: '', label: nameOf(state.it) });
+    let ymax = 0; for (const s of series) for (const v of s.v) if (v != null && v > ymax) ymax = v;
+    const { t: yt, top } = yTicks(niceMax(ymax * 1.05) * 1.0 || 1);
+    const X = mm => M.l + (W - M.l - M.r) * (mm / span), Y = v => H - M.b - (H - M.t - M.b) * (v / top);
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Flash rate, ${dlabel(new Date(t0))}` }, true);
+    // no-ABI shading
+    let i = 0;
+    while (i < n) {
+      if (!ev.abi[i]) { let j = i; while (j + 1 < n && !ev.abi[j + 1] && m[j + 1] === m[j] + 1) j++;
+        svg.append(el('rect', { x: X(m[i]), y: M.t, width: Math.max(1, X(m[j] + 1) - X(m[i])), height: H - M.t - M.b, fill: 'var(--grid)', opacity: 0.7 }, true)); i = j + 1; }
+      else i++;
+    }
+    // LMA station-dropout shading (truth undercounts; excluded from training and scores)
+    if (ev.drop) { i = 0;
+      while (i < n) {
+        if (ev.drop[i]) { let j = i; while (j + 1 < n && ev.drop[j + 1] && m[j + 1] === m[j] + 1) j++;
+          svg.append(el('rect', { x: X(m[i]), y: M.t, width: Math.max(2, X(m[j] + 1) - X(m[i])), height: H - M.t - M.b, fill: 'var(--drop)', opacity: 0.28 }, true));
+          svg.append(el('rect', { x: X(m[i]), y: M.t, width: Math.max(2, X(m[j] + 1) - X(m[i])), height: 3, fill: 'var(--drop)' }, true)); i = j + 1; }
+        else i++;
+      } }
+    for (const v of yt) {
+      svg.append(el('line', { x1: M.l, x2: W - M.r, y1: Y(v), y2: Y(v), stroke: 'var(--grid)', 'stroke-width': 1 }, true));
+      const tx = el('text', { x: M.l - 6, y: Y(v) + 4, 'text-anchor': 'end' }, true); tx.textContent = fmt(v, v < 10 && top < 20 ? 1 : 0); svg.append(tx);
+    }
+    const steps = [15, 30, 60, 120, 180, 360, 720]; const stepMin = steps.find(s => span / s <= 8) || 1440;
+    const firstAbs = Math.ceil((t0 / 60000) / stepMin) * stepMin;
+    let lastDay = null;
+    for (let a = firstAbs; a <= t0 / 60000 + span; a += stepMin) {
+      const mm = a - t0 / 60000, x = X(mm), d = new Date(a * 60000);
+      svg.append(el('line', { x1: x, x2: x, y1: H - M.b, y2: H - M.b + 4, stroke: 'var(--ink-3)', 'stroke-width': 1 }, true));
+      const tx = el('text', { x, y: H - 8, 'text-anchor': 'middle' }, true);
+      const day = d.getUTCDate(); tx.textContent = (lastDay !== null && day !== lastDay) ? `${day} ${MON[d.getUTCMonth()]} ${hhmm(d)}` : hhmm(d); lastDay = day; svg.append(tx);
+    }
+    svg.append(el('line', { x1: M.l, x2: W - M.r, y1: H - M.b, y2: H - M.b, stroke: 'var(--rule)', 'stroke-width': 1 }, true));
+    const yl = el('text', { x: 4, y: M.t + 8 }, true); yl.textContent = '/min'; svg.append(yl);
+    for (const s of series) {
+      let d = '', pen = false;
+      for (let k = 0; k < n; k++) {
+        const v = s.v[k];
+        if (v == null || (k > 0 && m[k] !== m[k - 1] + 1)) pen = false;
+        if (v == null) continue;
+        d += (pen ? 'L' : 'M') + X(m[k]).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true;
+      }
+      const p = el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': s.w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, true);
+      if (s.dash) p.setAttribute('stroke-dasharray', s.dash);
+      svg.append(p);
+    }
+    const hair = el('line', { y1: M.t, y2: H - M.b, stroke: 'var(--ink-3)', 'stroke-width': 1, visibility: 'hidden' }, true);
+    svg.append(hair);
+    const dots = series.map(s => { const c = el('circle', { r: 4, fill: s.color, stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }, true); svg.append(c); return c; });
+    const hit = el('rect', { x: M.l, y: 0, width: W - M.l - M.r, height: H, fill: 'transparent' }, true); svg.append(hit);
+    container.append(svg);
+    const tip = el('div', { class: 'tip', hidden: '' }); container.append(tip);
+    const move = evt => {
+      const r = svg.getBoundingClientRect(), sx = (evt.clientX - r.left) * (W / r.width);
+      const target = (sx - M.l) / (W - M.l - M.r) * span;
+      let lo = 0, hi = n - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (m[mid] < target) lo = mid + 1; else hi = mid; }
+      if (lo > 0 && Math.abs(m[lo - 1] - target) < Math.abs(m[lo] - target)) lo--;
+      const x = X(m[lo]); hair.setAttribute('x1', x); hair.setAttribute('x2', x); hair.setAttribute('visibility', 'visible');
+      tip.innerHTML = '';
+      const tt = el('div', { class: 't' }); tt.textContent = `${hhmm(new Date(t0 + m[lo] * 60000))} UTC · ${state.sm}-min mean`; tip.append(tt);
+      [...series].reverse().forEach((s, idx) => {
+        const v = s.v[lo], c = dots[series.length - 1 - idx];
+        if (v == null) c.setAttribute('visibility', 'hidden'); else { c.setAttribute('cx', x); c.setAttribute('cy', Y(v)); c.setAttribute('visibility', 'visible'); }
+        const row = el('div', { class: 'r' }), a = el('span'), b = el('b');
+        const key = el('svg', { width: 14, height: 6 }, true); const ln = el('line', { x1: 1, y1: 3, x2: 13, y2: 3, stroke: s.color, 'stroke-width': 2.5, 'stroke-linecap': 'round' }, true);
+        if (s.dash) ln.setAttribute('stroke-dasharray', s.dash.replace('6 3', '4 2')); key.append(ln);
+        a.append(key, document.createTextNode(s.label)); b.textContent = v == null ? '–' : fmt(v, 1);
+        row.append(a, b); tip.append(row);
+      });
+      if (ev.drop && ev.drop[lo]) { const dn = el('div', { class: 'dropnote' }); dn.textContent = 'LMA station dropout: truth undercounts'; tip.append(dn); }
+      tip.hidden = false;
+      const cx = (x / W) * r.width, tw = tip.offsetWidth;
+      tip.style.left = Math.min(Math.max(0, cx + 12), r.width - tw) + 'px';
+      tip.style.top = '6px';
+      if (cx + 12 + tw > r.width) tip.style.left = Math.max(0, cx - tw - 12) + 'px';
+    };
+    hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); });
+  }
+  const nameOf = id => (DATA.iterations.find(m => m.id === id) || {}).name || id;
+
+  function renderAll() {
+    renderTable();
+    $('#lg-model').textContent = nameOf(state.it);
+    $('#lg-cmp-wrap').hidden = !state.cmp; $('#lg-cmp').textContent = state.cmp ? nameOf(state.cmp) : '';
+    const box = $('#events'); box.innerHTML = '';
+    let evs = DATA.events.map(ev => ({ ev, st: eventStats(ev, state.it) }));
+    if (state.big) evs = evs.filter(x => x.st.lmaTot >= 5000);
+    if (state.sort === 'size') evs.sort((a, b) => b.st.lmaTot - a.st.lmaTot);
+    else if (state.sort === 'err') evs.sort((a, b) => Math.abs(Math.log(b.st.ratio || 1)) - Math.abs(Math.log(a.st.ratio || 1)));
+    else evs.sort((a, b) => new Date(a.ev.t0) - new Date(b.ev.t0));
+    const cnt = el('div', { class: 'count' }); cnt.textContent = `${evs.length} storm events · times in UTC · amber bands: LMA station dropouts (not used for training or scores) · grey bands: no ABI scan`; box.append(cnt);
+    for (const { ev, st } of evs) {
+      const a = el('article', { class: 'ev' });
+      const t0 = new Date(ev.t0), t1 = new Date(t0.getTime() + ev.m[ev.m.length - 1] * 60000);
+      const head = el('div', { class: 'evhead' }), h = el('h3'), g = el('span', { class: 'grp' });
+      h.textContent = `${dlabel(t0)} · ${hhmm(t0)}–${t1.getUTCDate() !== t0.getUTCDate() ? dlabel(t1) + ' ' : ''}${hhmm(t1)} UTC`;
+      g.textContent = `event ${ev.id} · storm group ${ev.group}`;
+      head.append(h, g); a.append(head);
+      const stats = el('div', { class: 'stats' });
+      const sm = smooth(ev.m, ev.lma, 5), pm = ev.pred[state.it] ? smooth(ev.m, ev.pred[state.it], 5) : [];
+      let pkL = 0, pkP = 0; sm.forEach(v => { if (v != null && v > pkL) pkL = v; }); pm.forEach(v => { if (v != null && v > pkP) pkP = v; });
+      const chip = (label, val, cls = '') => { const c = el('span', { class: 'chip ' + cls }); const b = el('b'); b.textContent = val; c.append(document.createTextNode(label + ' '), b); stats.append(c); };
+      chip('LMA flashes', fmt(st.lmaTot));
+      const r = st.ratio; chip('Model / LMA total', r == null ? '–' : '×' + fmt(r, 2), r == null ? '' : (Math.abs(Math.log(r)) > 0.3 ? 'warn' : (Math.abs(Math.log(r)) < 0.1 ? 'good' : '')));
+      chip('Peak LMA', fmt(pkL, 0) + '/min'); chip('Peak model', fmt(pkP, 0) + '/min');
+      if (ev.drop) { const nd = ev.drop.reduce((x, y) => x + y, 0); chip('LMA dropout', nd + ' min', 'drop'); }
+      if (st.cover < 0.99) chip('Model coverage', fmt(st.cover * 100, 0) + '%', 'warn');
+      a.append(stats);
+      const c = el('div', { class: 'chart' }); a.append(c); box.append(a);
+      chart(c, ev);
+    }
+  }
+
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => DATA && renderAll(), 200); });
+  fetch('data.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+    DATA = d; $('#built').textContent = `Data built ${d.built.replace('T', ' ').replace('+00:00', ' UTC')} · ${d.iterations.length} iterations · ${d.events.length} storm events`;
+    buildControls(); renderAll();
+  }).catch(e => { $('#status').textContent = 'Could not load data.json (' + e.message + '). Rebuild it with storm_viewer.py and republish.'; $('#built').textContent = ''; });
+})();
+</script>

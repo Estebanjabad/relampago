@@ -1,0 +1,1065 @@
+<title>RELAMPAGO Storm Viewer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: a field-campaign logbook. Sticky instrument bar on top, then one full-width card per storm event,
+   each a strip chart of flashes per minute (LMA truth vs model vs raw GLM). */
+:root {
+  --bg: #f6f7f8; --surface: #fcfcfb; --ink: #0f1419; --ink-2: #4b5560; --ink-3: #7a838c;
+  --rule: #dfe3e7; --grid: #e9ecef; --chip: #eef1f4;
+  --lma: #eb6834; --model: #2a78d6; --compare: #1baf7a; --glm: #8a939b; --radar: #7a52cc;
+  --good: #1a7f37; --warn: #b35900; --drop: #e0a100;
+  --f-display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121416; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8d9196;
+  --rule: #2e3236; --grid: #26292c; --chip: #24282c;
+  --lma: #d95926; --model: #3987e5; --compare: #199e70; --glm: #8f969c; --radar: #a688f0;
+  --good: #4ac26b; --warn: #e0943a; --drop: #d4a017; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121416; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8d9196;
+  --rule: #2e3236; --grid: #26292c; --chip: #24282c;
+  --lma: #d95926; --model: #3987e5; --compare: #199e70; --glm: #8f969c; --radar: #a688f0;
+  --good: #4ac26b; --warn: #e0943a; --drop: #d4a017; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.45; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.top { padding-block: 28px 14px; }
+h1 { font-family: var(--f-display); font-weight: 600; font-size: 1.75rem; letter-spacing: -0.01em; margin: 0 0 6px; text-wrap: balance; }
+.lede { color: var(--ink-2); max-width: 70ch; margin: 0; }
+.meta { color: var(--ink-3); font-family: var(--f-mono); font-size: 12px; margin-top: 8px; }
+
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--rule); }
+.bar .wrap { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; padding-block: 10px; }
+.ctl { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ctl label, .ctl .lab { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px; max-width: 100%; }
+select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--model); outline-offset: 2px; }
+.check { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink-2); padding-bottom: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-left: auto; padding-bottom: 5px; font-size: 13px; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key svg { flex: none; }
+
+section.summary { padding-block: 18px 6px; }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 1.1rem; margin: 0 0 8px; }
+.tablebox { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 220px; }
+th { font-weight: 500; color: var(--ink-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+td { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+td:first-child { font-family: var(--f-body); }
+td .desc { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; max-width: 60ch; }
+tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--model); }
+tr.cmp td:first-child { box-shadow: inset 3px 0 0 var(--compare); }
+tr:last-child td { border-bottom: 0; }
+.hint { color: var(--ink-3); font-size: 12px; margin: 6px 0 0; max-width: 90ch; }
+
+main { padding-block: 14px 48px; display: flex; flex-direction: column; gap: 14px; }
+.count { color: var(--ink-3); font-size: 13px; }
+article.ev { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px 8px; position: relative; min-width: 0; }
+.evhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.evhead h3 { font-family: var(--f-display); font-weight: 600; font-size: 1rem; margin: 0; }
+.evhead .grp { color: var(--ink-3); font-size: 12px; font-family: var(--f-mono); }
+.stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.chip { background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.chip b { color: var(--ink); font-weight: 600; font-family: var(--f-mono); }
+.chip.warn b { color: var(--warn); }
+.chip.good b { color: var(--good); }
+.chip.drop { background: color-mix(in srgb, var(--drop) 22%, var(--chip)); }
+.tip .dropnote { color: var(--ink-2); font-size: 11px; margin-top: 3px; border-top: 1px solid var(--grid); padding-top: 3px; }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.chart text { fill: var(--ink-3); font-family: var(--f-mono); font-size: 11px; }
+.chart text.ovlab { fill: var(--ink-2); font-family: var(--f-body); font-size: 12px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); min-width: 150px; z-index: 2; }
+.tip .t { color: var(--ink-3); font-family: var(--f-mono); margin-bottom: 3px; }
+.tip .r { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.tip .r span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.tip .r b { font-family: var(--f-mono); font-weight: 500; color: var(--ink); }
+.status { color: var(--ink-2); padding: 24px 0; }
+.tznote { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.tznote b { color: var(--ink); font-weight: 600; } .tznote svg { flex: none; color: var(--ink-3); }
+.chart text.tz, .fchart text.tz { fill: var(--ink-3); font-family: var(--f-body); font-size: 11px; }
+@media (max-width: 640px) { h1 { font-size: 1.4rem; } .legend { margin-left: 0; } }
+@media (prefers-reduced-motion: no-preference) { article.ev { transition: border-color .15s; } article.ev:hover { border-color: var(--ink-3); } }
+</style>
+
+<header class="top"><div class="wrap">
+  <h1>RELAMPAGO storm viewer</h1>
+  <p class="lede">Flash rate for every satellite storm event within 100&nbsp;km of the Córdoba LMA, December 2018 – April 2019: LMA truth, raw GLM, and the model's out-of-fold estimate. Pick an iteration to see how each model version tracks each storm.</p>
+  <div class="meta" id="built">Loading…</div>
+  <nav class="tabs" aria-label="Views"><a href="#storms" id="tab-storms" aria-current="page">Storms</a><a href="#findings" id="tab-findings">Findings</a><a href="#recent" id="tab-recent">Recent storms</a><a href="#jumps" id="tab-jumps">Jumps</a></nav>
+  <p class="tznote"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>All times are <b>Córdoba local time</b> (Argentina, UTC−3, no daylight saving). Hover a chart for the UTC time.</p>
+</div></header>
+
+<div id="view-storms">
+<div class="bar"><div class="wrap">
+  <div class="ctl"><label for="itsel">Model iteration</label><select id="itsel"></select></div>
+  <div class="ctl"><label for="cmpsel">Compare with</label><select id="cmpsel"></select></div>
+  <div class="ctl"><label for="radsel">Radar panel (RMA1)</label><select id="radsel"></select></div>
+  <div class="ctl"><label for="smsel">Smoothing</label>
+    <select id="smsel"><option value="1">1 min</option><option value="5" selected>5 min</option><option value="15">15 min</option></select></div>
+  <div class="ctl"><label for="sortsel">Order</label>
+    <select id="sortsel"><option value="date">By date</option><option value="size">Largest storms first</option><option value="err">Worst model total first</option></select></div>
+  <label class="check" for="bigonly"><input type="checkbox" id="bigonly"> Only storms with ≥ 5,000 LMA flashes</label>
+  <div class="legend" aria-label="Legend">
+    <span class="key"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--lma)" stroke-width="2.5" stroke-linecap="round"/></svg>LMA (truth)</span>
+    <span class="key"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--model)" stroke-width="2.5" stroke-linecap="round"/></svg><span id="lg-model">Model</span></span>
+    <span class="key" id="lg-cmp-wrap" hidden><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--compare)" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round"/></svg><span id="lg-cmp">Compare</span></span>
+    <span class="key"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--glm)" stroke-width="2" stroke-dasharray="1.5 3" stroke-linecap="round"/></svg>Raw GLM</span>
+    <span class="key"><svg width="16" height="10"><rect x="1" y="0" width="14" height="10" rx="2" fill="var(--drop)" opacity="0.35"/></svg>LMA station dropout</span>
+    <span class="key"><svg width="16" height="10"><rect x="1" y="0" width="14" height="10" rx="2" fill="var(--grid)"/></svg>No ABI scan</span>
+  </div>
+</div></div>
+
+<section class="summary"><div class="wrap">
+  <h2>Iterations</h2>
+  <div class="tablebox"><table id="ittable" aria-label="Scores per model iteration"><thead><tr>
+    <th scope="col">Iteration</th><th scope="col" title="RMSE of log(1+count), active 10-min blocks; lower is better">Log error ↓</th>
+    <th scope="col" title="15-min windows centred on ABI scans">RMSE 15 min ↓</th><th scope="col">RMSE w/o 01‑25 ↓</th>
+    <th scope="col">R² 15 min ↑</th><th scope="col" title="Correlation of predicted vs observed 10-min changes in big storms">Rise corr ↑</th>
+    <th scope="col" title="Median predicted / observed share of rises ≥ 10 flashes/min">Rise captured</th><th scope="col">Total pred/obs</th>
+  </tr></thead><tbody></tbody></table></div>
+  <p class="hint" id="notes"></p>
+</div></section>
+
+<main class="wrap" id="events"><div class="status" id="status">Loading storm events…</div></main>
+</div>
+
+<div id="view-findings" hidden><main class="wrap fnd" id="fnd"><div class="status">Loading findings…</div></main></div>
+<div id="view-recent" hidden><main class="wrap fnd" id="rec"><div class="status">Loading recent storms…</div></main></div>
+<div id="view-jumps" hidden><main class="wrap fnd" id="jmp"><div class="status">Loading lightning jumps…</div></main></div>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, ns) => { const e = ns ? document.createElementNS(NS, tag) : document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const fmt = (v, d = 0) => v == null || !isFinite(v) ? '–' : v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
+  const pad = n => String(n).padStart(2, '0');
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const OFF_MIN = -180;                                   // Cordoba local time = UTC - 3 h (no daylight saving)
+  const loc = d => new Date(d.getTime() + OFF_MIN * 60000);
+  const hhmmU = d => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  const hhmm = d => hhmmU(loc(d));                         // local time
+  const dlabel = d => { const x = loc(d); return `${x.getUTCDate()} ${MON[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
+  let DATA, state = { it: null, cmp: '', rad: '', sm: 5, sort: 'date', big: false };
+  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+
+  // centred moving average over w minutes, within contiguous runs of minutes; nulls stay null
+  function smooth(m, v, w) {
+    const n = v.length, out = new Array(n).fill(null);
+    if (w <= 1) return v.slice();
+    const h = Math.floor(w / 2);
+    let s = 0;
+    while (s < n) {
+      let e = s; while (e + 1 < n && m[e + 1] === m[e] + 1) e++;
+      for (let i = s; i <= e; i++) {
+        let sum = 0, c = 0;
+        for (let j = Math.max(s, i - h); j <= Math.min(e, i + h); j++) if (v[j] != null) { sum += v[j]; c++; }
+        out[i] = (v[i] == null || c === 0) ? null : sum / c;
+      }
+      s = e + 1;
+    }
+    return out;
+  }
+  function niceMax(x) {
+    if (!(x > 0)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(x))), r = x / p;
+    const step = r <= 1 ? 1 : r <= 2 ? 2 : r <= 5 ? 5 : 10;
+    return step * p;
+  }
+  function yTicks(max) {
+    const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / p;
+    const step = (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p;
+    const t = []; for (let v = 0; v <= max + 1e-9; v += step) t.push(v);
+    if (t[t.length - 1] < max - 1e-9) t.push(t[t.length - 1] + step);   // e.g. max 500, step 200: add 600 so the line stays inside
+    return { t, top: t[t.length - 1] };
+  }
+
+  function eventStats(ev, it) {
+    const p = ev.pred[it] || [];
+    let lma = 0, pr = 0, nP = 0;
+    for (let i = 0; i < ev.lma.length; i++) if (p[i] != null) { lma += ev.lma[i]; pr += p[i]; nP++; }
+    return { lmaTot: ev.lma.reduce((a, b) => a + b, 0), lmaCov: lma, pred: pr, ratio: lma > 0 ? pr / lma : null, cover: nP / ev.lma.length };
+  }
+
+  function buildControls() {
+    const its = DATA.iterations;
+    const itsel = $('#itsel'), cmpsel = $('#cmpsel');
+    itsel.innerHTML = ''; cmpsel.innerHTML = '';
+    cmpsel.append(new Option('None', ''));
+    its.forEach(m => { itsel.append(new Option(m.name, m.id)); cmpsel.append(new Option(m.name, m.id)); });
+    const saved = store.get('rsv-it');
+    state.it = its.some(m => m.id === saved) ? saved : its[its.length - 1].id;
+    itsel.value = state.it;
+    const sm = store.get('rsv-sm'); if (sm) { state.sm = +sm; $('#smsel').value = sm; }
+    itsel.onchange = () => { state.it = itsel.value; store.set('rsv-it', state.it); renderAll(); };
+    cmpsel.onchange = () => { state.cmp = cmpsel.value; renderAll(); };
+    const radsel = $('#radsel'), ovs = DATA.overlays || []; radsel.innerHTML = ''; radsel.append(new Option('None', ''));
+    ovs.forEach(o => { const op = new Option(o.name.replace(/^Radar: /, ''), o.id); op.title = o.description; radsel.append(op); });
+    const sr = store.get('rsv-rad'); if (sr && ovs.some(o => o.id === sr)) { state.rad = sr; radsel.value = sr; }
+    radsel.onchange = () => { state.rad = radsel.value; store.set('rsv-rad', state.rad); renderAll(); };
+    $('#smsel').onchange = e => { state.sm = +e.target.value; store.set('rsv-sm', e.target.value); renderAll(); };
+    $('#sortsel').onchange = e => { state.sort = e.target.value; renderAll(); };
+    $('#bigonly').onchange = e => { state.big = e.target.checked; renderAll(); };
+  }
+
+  function renderTable() {
+    const tb = $('#ittable tbody'); tb.innerHTML = '';
+    for (const m of DATA.iterations) {
+      const x = m.metrics || {}, tr = el('tr');
+      if (m.id === state.it) tr.className = 'sel'; else if (m.id === state.cmp) tr.className = 'cmp';
+      const c0 = el('td'), nm = el('span'); nm.textContent = m.name; const ds = el('span', { class: 'desc' }); ds.textContent = m.description || '';
+      c0.append(nm, ds); tr.append(c0);
+      for (const [k, d] of [['logRMSE_10min_active', 3], ['RMSE_15min', 0], ['RMSE_15min_no_0125', 0], ['R2_15min', 3], ['rise_corr_big', 2], ['rise_captured_median', 2], ['sum_ratio', 2]]) {
+        const td = el('td'); td.textContent = fmt(x[k], d); tr.append(td);
+      }
+      tb.append(tr);
+    }
+    $('#notes').textContent = DATA.notes;
+  }
+
+  function chart(container, ev) {
+    container.innerHTML = '';
+    const W = Math.max(320, container.clientWidth || 900), H = Math.round(Math.min(300, Math.max(190, W * 0.26)));
+    const M = { l: 44, r: 12, t: 10, b: 26 };
+    // optional radar panel: its own strip under the flash chart (own y-scale, same time axis; no second y-axis)
+    const ovm = state.rad && ev.ov && ev.ov[state.rad] ? (DATA.overlays || []).find(o => o.id === state.rad) : null;
+    const SH = ovm ? 96 : 0, HT = H + SH;
+    const t0 = new Date(ev.t0).getTime();
+    const m = ev.m, n = m.length, span = Math.max(1, m[n - 1]);
+    const series = [
+      { key: 'glm', v: smooth(m, ev.glm, state.sm), color: 'var(--glm)', w: 1.6, dash: '1.5 3.5', label: 'Raw GLM' },
+      { key: 'lma', v: smooth(m, ev.lma, state.sm), color: 'var(--lma)', w: 2.2, dash: '', label: 'LMA' },
+    ];
+    if (state.cmp && ev.pred[state.cmp]) series.push({ key: 'cmp', v: smooth(m, ev.pred[state.cmp], state.sm), color: 'var(--compare)', w: 1.8, dash: '6 3', label: nameOf(state.cmp) });
+    if (ev.pred[state.it]) series.push({ key: 'model', v: smooth(m, ev.pred[state.it], state.sm), color: 'var(--model)', w: 2.2, dash: '', label: nameOf(state.it) });
+    let ymax = 0; for (const s of series) for (const v of s.v) if (v != null && v > ymax) ymax = v;
+    const { t: yt, top } = yTicks(niceMax(ymax * 1.05) * 1.0 || 1);
+    const X = mm => M.l + (W - M.l - M.r) * (mm / span), Y = v => H - M.b - (H - M.t - M.b) * (v / top);
+    const svg = el('svg', { viewBox: `0 0 ${W} ${HT}`, role: 'img', 'aria-label': `Flash rate, ${dlabel(new Date(t0))}` }, true);
+    // no-ABI shading
+    let i = 0;
+    while (i < n) {
+      if (!ev.abi[i]) { let j = i; while (j + 1 < n && !ev.abi[j + 1] && m[j + 1] === m[j] + 1) j++;
+        svg.append(el('rect', { x: X(m[i]), y: M.t, width: Math.max(1, X(m[j] + 1) - X(m[i])), height: H - M.t - M.b, fill: 'var(--grid)', opacity: 0.7 }, true)); i = j + 1; }
+      else i++;
+    }
+    // LMA station-dropout shading (truth undercounts; excluded from training and scores)
+    if (ev.drop) { i = 0;
+      while (i < n) {
+        if (ev.drop[i]) { let j = i; while (j + 1 < n && ev.drop[j + 1] && m[j + 1] === m[j] + 1) j++;
+          svg.append(el('rect', { x: X(m[i]), y: M.t, width: Math.max(2, X(m[j] + 1) - X(m[i])), height: H - M.t - M.b, fill: 'var(--drop)', opacity: 0.28 }, true));
+          svg.append(el('rect', { x: X(m[i]), y: M.t, width: Math.max(2, X(m[j] + 1) - X(m[i])), height: 3, fill: 'var(--drop)' }, true)); i = j + 1; }
+        else i++;
+      } }
+    for (const v of yt) {
+      svg.append(el('line', { x1: M.l, x2: W - M.r, y1: Y(v), y2: Y(v), stroke: 'var(--grid)', 'stroke-width': 1 }, true));
+      const tx = el('text', { x: M.l - 6, y: Y(v) + 4, 'text-anchor': 'end' }, true); tx.textContent = fmt(v, v < 10 && top < 20 ? 1 : 0); svg.append(tx);
+    }
+    const steps = [15, 30, 60, 120, 180, 360, 720]; const stepMin = steps.find(s => span / s <= 8) || 1440;
+    const firstAbs = Math.ceil((t0 / 60000 + OFF_MIN) / stepMin) * stepMin - OFF_MIN;   // ticks on round local times
+    let lastDay = null;
+    for (let a = firstAbs; a <= t0 / 60000 + span; a += stepMin) {
+      const mm = a - t0 / 60000, x = X(mm), d = new Date(a * 60000);
+      svg.append(el('line', { x1: x, x2: x, y1: H - M.b, y2: H - M.b + 4, stroke: 'var(--ink-3)', 'stroke-width': 1 }, true));
+      const tx = el('text', { x, y: H - 8, 'text-anchor': 'middle' }, true);
+      const ld = loc(d), day = ld.getUTCDate(); tx.textContent = (lastDay !== null && day !== lastDay) ? `${day} ${MON[ld.getUTCMonth()]} ${hhmm(d)}` : hhmm(d); lastDay = day; svg.append(tx);
+    }
+    svg.append(el('line', { x1: M.l, x2: W - M.r, y1: H - M.b, y2: H - M.b, stroke: 'var(--rule)', 'stroke-width': 1 }, true));
+    const yl = el('text', { x: 4, y: M.t + 8 }, true); yl.textContent = '/min'; svg.append(yl);
+    const tzl = el('text', { x: W - M.r, y: M.t + 8, 'text-anchor': 'end', class: 'tz' }, true); tzl.textContent = 'local time (UTC−3)'; svg.append(tzl);
+    for (const s of series) {
+      let d = '', pen = false;
+      for (let k = 0; k < n; k++) {
+        const v = s.v[k];
+        if (v == null || (k > 0 && m[k] !== m[k - 1] + 1)) pen = false;
+        if (v == null) continue;
+        d += (pen ? 'L' : 'M') + X(m[k]).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true;
+      }
+      const p = el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': s.w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, true);
+      if (s.dash) p.setAttribute('stroke-dasharray', s.dash);
+      svg.append(p);
+    }
+    let ovv = null, OY = null, odot = null;
+    if (ovm) {
+      ovv = ev.ov[state.rad];
+      const top0 = H + 22, bot = HT - 8;
+      let vmin = 0, vmax = 0; for (const v of ovv) if (v != null) { if (v > vmax) vmax = v; if (v < vmin) vmin = v; }
+      const otop = vmax > 0 ? niceMax(vmax * 1.05) : 1, olo = vmin < 0 ? -niceMax(-vmin * 1.05) : 0;
+      OY = v => bot - (bot - top0) * ((v - olo) / (otop - olo));
+      const lab = el('text', { x: M.l, y: H + 12, class: 'ovlab' }, true); lab.textContent = `${ovm.name} (${ovm.unit})`; svg.append(lab);
+      for (const v of (olo < 0 ? [olo, 0, otop] : [0, otop])) {
+        svg.append(el('line', { x1: M.l, x2: W - M.r, y1: OY(v), y2: OY(v), stroke: v === 0 ? 'var(--rule)' : 'var(--grid)', 'stroke-width': 1 }, true));
+        const tx = el('text', { x: M.l - 6, y: OY(v) + 4, 'text-anchor': 'end' }, true); tx.textContent = fmt(v, ovm.decimals && otop < 20 ? 1 : 0); svg.append(tx);
+      }
+      let d = '', pen = false;
+      for (let k = 0; k < n; k++) {
+        const v = ovv[k];
+        if (v == null || (k > 0 && m[k] !== m[k - 1] + 1)) pen = false;
+        if (v == null) continue;
+        d += (pen ? 'L' : 'M') + X(m[k]).toFixed(1) + ' ' + OY(v).toFixed(1); pen = true;
+      }
+      svg.append(el('path', { d, fill: 'none', stroke: 'var(--radar)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, true));
+    }
+    const hair = el('line', { y1: M.t, y2: ovm ? HT - 8 : H - M.b, stroke: 'var(--ink-3)', 'stroke-width': 1, visibility: 'hidden' }, true);
+    svg.append(hair);
+    const dots = series.map(s => { const c = el('circle', { r: 4, fill: s.color, stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }, true); svg.append(c); return c; });
+    if (ovm) { odot = el('circle', { r: 4, fill: 'var(--radar)', stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }, true); svg.append(odot); }
+    const hit = el('rect', { x: M.l, y: 0, width: W - M.l - M.r, height: HT, fill: 'transparent' }, true); svg.append(hit);
+    container.append(svg);
+    const tip = el('div', { class: 'tip', hidden: '' }); container.append(tip);
+    const move = evt => {
+      const r = svg.getBoundingClientRect(), sx = (evt.clientX - r.left) * (W / r.width);
+      const target = (sx - M.l) / (W - M.l - M.r) * span;
+      let lo = 0, hi = n - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (m[mid] < target) lo = mid + 1; else hi = mid; }
+      if (lo > 0 && Math.abs(m[lo - 1] - target) < Math.abs(m[lo] - target)) lo--;
+      const x = X(m[lo]); hair.setAttribute('x1', x); hair.setAttribute('x2', x); hair.setAttribute('visibility', 'visible');
+      tip.innerHTML = '';
+      const tt = el('div', { class: 't' }); tt.textContent = `${hhmm(new Date(t0 + m[lo] * 60000))} local (${hhmmU(new Date(t0 + m[lo] * 60000))} UTC) · ${state.sm}-min mean`; tip.append(tt);
+      [...series].reverse().forEach((s, idx) => {
+        const v = s.v[lo], c = dots[series.length - 1 - idx];
+        if (v == null) c.setAttribute('visibility', 'hidden'); else { c.setAttribute('cx', x); c.setAttribute('cy', Y(v)); c.setAttribute('visibility', 'visible'); }
+        const row = el('div', { class: 'r' }), a = el('span'), b = el('b');
+        const key = el('svg', { width: 14, height: 6 }, true); const ln = el('line', { x1: 1, y1: 3, x2: 13, y2: 3, stroke: s.color, 'stroke-width': 2.5, 'stroke-linecap': 'round' }, true);
+        if (s.dash) ln.setAttribute('stroke-dasharray', s.dash.replace('6 3', '4 2')); key.append(ln);
+        a.append(key, document.createTextNode(s.label)); b.textContent = v == null ? '–' : fmt(v, 1);
+        row.append(a, b); tip.append(row);
+      });
+      if (ovv) {
+        const v = ovv[lo];
+        if (v == null) odot.setAttribute('visibility', 'hidden'); else { odot.setAttribute('cx', x); odot.setAttribute('cy', OY(v)); odot.setAttribute('visibility', 'visible'); }
+        const row = el('div', { class: 'r' }), a = el('span'), b = el('b');
+        const key = el('svg', { width: 14, height: 6 }, true); key.append(el('line', { x1: 1, y1: 3, x2: 13, y2: 3, stroke: 'var(--radar)', 'stroke-width': 2.5, 'stroke-linecap': 'round' }, true));
+        a.append(key, document.createTextNode(`Radar (${ovm.unit}, volume)`)); b.textContent = v == null ? 'no volume' : fmt(v, ovm.decimals);
+        row.append(a, b); tip.append(row);
+      }
+      if (ev.drop && ev.drop[lo]) { const dn = el('div', { class: 'dropnote' }); dn.textContent = 'LMA station dropout: truth undercounts'; tip.append(dn); }
+      tip.hidden = false;
+      const cx = (x / W) * r.width, tw = tip.offsetWidth;
+      tip.style.left = Math.min(Math.max(0, cx + 12), r.width - tw) + 'px';
+      tip.style.top = '6px';
+      if (cx + 12 + tw > r.width) tip.style.left = Math.max(0, cx - tw - 12) + 'px';
+    };
+    hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); if (odot) odot.setAttribute('visibility', 'hidden'); });
+  }
+  const nameOf = id => (DATA.iterations.find(m => m.id === id) || {}).name || id;
+
+  function renderAll() {
+    renderTable();
+    $('#lg-model').textContent = nameOf(state.it);
+    $('#lg-cmp-wrap').hidden = !state.cmp; $('#lg-cmp').textContent = state.cmp ? nameOf(state.cmp) : '';
+    const box = $('#events'); box.innerHTML = '';
+    let evs = DATA.events.map(ev => ({ ev, st: eventStats(ev, state.it) }));
+    if (state.big) evs = evs.filter(x => x.st.lmaTot >= 5000);
+    if (state.sort === 'size') evs.sort((a, b) => b.st.lmaTot - a.st.lmaTot);
+    else if (state.sort === 'err') evs.sort((a, b) => Math.abs(Math.log(b.st.ratio || 1)) - Math.abs(Math.log(a.st.ratio || 1)));
+    else evs.sort((a, b) => new Date(a.ev.t0) - new Date(b.ev.t0));
+    const cnt = el('div', { class: 'count' }); cnt.textContent = `${evs.length} storm events · times in Córdoba local time (UTC−3) · amber bands: LMA station dropouts (not used for training or scores) · grey bands: no ABI scan`; box.append(cnt);
+    const ovsel = state.rad && (DATA.overlays || []).find(o => o.id === state.rad);
+    if (ovsel) { const rn = el('div', { class: 'count' }); rn.textContent = `Radar panel: ${ovsel.description} RMA1 volumes, 100-km LMA circle, latest volume ≤ 12 min old (not smoothed); no radar after 31 Mar 2019 or in data gaps.`; box.append(rn); }
+    for (const { ev, st } of evs) {
+      const a = el('article', { class: 'ev' });
+      const t0 = new Date(ev.t0), t1 = new Date(t0.getTime() + ev.m[ev.m.length - 1] * 60000);
+      const head = el('div', { class: 'evhead' }), h = el('h3'), g = el('span', { class: 'grp' });
+      h.textContent = `${dlabel(t0)} · ${hhmm(t0)}–${dlabel(t1) !== dlabel(t0) ? dlabel(t1) + ' ' : ''}${hhmm(t1)} local`;
+      g.textContent = `event ${ev.id}${ev.parts > 1 ? ` (${ev.parts} satellite events < 2 h apart, shown as one)` : ''} · storm group ${ev.group}`;
+      head.append(h, g); a.append(head);
+      const stats = el('div', { class: 'stats' });
+      const sm = smooth(ev.m, ev.lma, 5), pm = ev.pred[state.it] ? smooth(ev.m, ev.pred[state.it], 5) : [];
+      let pkL = 0, pkP = 0; sm.forEach(v => { if (v != null && v > pkL) pkL = v; }); pm.forEach(v => { if (v != null && v > pkP) pkP = v; });
+      const chip = (label, val, cls = '') => { const c = el('span', { class: 'chip ' + cls }); const b = el('b'); b.textContent = val; c.append(document.createTextNode(label + ' '), b); stats.append(c); };
+      chip('LMA flashes', fmt(st.lmaTot));
+      const r = st.ratio; chip('Model / LMA total', r == null ? '–' : '×' + fmt(r, 2), r == null ? '' : (Math.abs(Math.log(r)) > 0.3 ? 'warn' : (Math.abs(Math.log(r)) < 0.1 ? 'good' : '')));
+      chip('Peak LMA', fmt(pkL, 0) + '/min'); chip('Peak model', fmt(pkP, 0) + '/min');
+      if (ev.drop) { const nd = ev.drop.reduce((x, y) => x + y, 0); chip('LMA dropout', nd + ' min', 'drop'); }
+      if (st.cover < 0.99) chip('Model coverage', fmt(st.cover * 100, 0) + '%', 'warn');
+      if (state.rad && !(ev.ov && ev.ov[state.rad])) chip('Radar', 'no data');
+      a.append(stats);
+      const c = el('div', { class: 'chart' }); a.append(c); box.append(a);
+      chart(c, ev);
+    }
+  }
+
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => DATA && renderAll(), 200); });
+  fetch('data.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+    DATA = d; $('#built').textContent = `Data built ${d.built.replace('T', ' ').replace('+00:00', ' UTC')} · ${d.iterations.length} iterations · ${d.events.length} storm events`;
+    buildControls(); renderAll();
+  }).catch(e => { $('#status').textContent = 'Could not load data.json (' + e.message + '). Rebuild it with storm_viewer.py and republish.'; $('#built').textContent = ''; });
+})();
+</script>
+<style>
+/* Findings view: one section per thesis result; figure, table, short takeaway. Same tokens as the viewer. */
+:root { --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; } }
+:root[data-theme="dark"] { --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; }
+nav.tabs { display: flex; gap: 4px; margin-top: 14px; border-bottom: 1px solid var(--rule); }
+nav.tabs a { font: 500 14px var(--f-body); color: var(--ink-2); text-decoration: none; padding: 8px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+nav.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--model); }
+nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px; }
+.fnd { padding-block: 18px 56px; display: flex; flex-direction: column; gap: 18px; }
+.fnd section.f { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 16px 18px 14px; min-width: 0; }
+.fnd h2 { font-size: 1.15rem; margin: 0 0 4px; text-wrap: balance; }
+.fnd .take { color: var(--ink-2); max-width: 75ch; margin: 4px 0 12px; }
+.fnd .take b { color: var(--ink); font-weight: 600; }
+.fnd h3 { font: 600 13px var(--f-body); color: var(--ink-2); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+.fnd .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 22px; }
+.fnd .grid2 > * { min-width: 0; }
+.fnd .src { color: var(--ink-3); font-size: 12px; margin: 8px 0 0; }
+.fnd .fchart { position: relative; width: 100%; }
+.fnd .fchart svg { display: block; width: 100%; height: auto; }
+.fnd .fchart text { fill: var(--ink-3); font-family: var(--f-mono); font-size: 11px; }
+.fnd .fchart text.lab { fill: var(--ink-2); font-family: var(--f-body); font-size: 12px; }
+.fnd .keys { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); margin: 2px 0 6px; }
+.fnd .keys span { display: inline-flex; align-items: center; gap: 6px; }
+.fnd td.pos { color: var(--warn); } .fnd td.neg { color: var(--good); }
+.fnd tr.hl td { background: color-mix(in srgb, var(--model) 9%, transparent); }
+.fnd ol.pipe { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 10px; counter-reset: step; }
+.fnd ol.pipe li { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start; counter-increment: step; }
+.fnd ol.pipe li::before { content: counter(step); font: 600 13px var(--f-mono); color: var(--model); border: 1.5px solid var(--model); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; }
+.fnd ol.pipe b { font-weight: 600; } .fnd ol.pipe p { margin: 2px 0 0; color: var(--ink-2); max-width: 80ch; }
+.fnd .defs { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; color: var(--ink-2); }
+.fnd .defs dt { font-weight: 600; color: var(--ink); } .fnd .defs dd { margin: 0; }
+/* Jumps view: per storm day, regional strip + small multiples of LMA cells with their jumps. */
+.fnd .jgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px 18px; margin-top: 10px; }
+.fnd .jcell { min-width: 0; border-top: 1px solid var(--grid); padding-top: 6px; }
+.fnd .jcell .jh { font-size: 12.5px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.fnd .jcell .jh b { color: var(--ink); font-weight: 600; font-family: var(--f-mono); }
+.fnd .jcell .jh .stc { color: var(--warn); }
+.fnd .jctl { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 4px 0 0; }
+@media (max-width: 520px) { .fnd .defs { grid-template-columns: 1fr; } .fnd .defs dd { margin-bottom: 6px; } }
+</style>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, kids = []) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); for (const c of [].concat(kids)) e.append(c); return e; };
+  const sv = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const txt = (s) => document.createTextNode(s);
+  const f = (v, d = 3) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const sgn = (v, d = 3) => v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v), d);
+  const html = (s) => { const t = document.createElement('template'); t.innerHTML = s; return t.content; };
+  let F = null, rendered = false;
+  const toLocal = s => { const [h, m] = String(s).split(':').map(Number); return isFinite(h) ? `${String((h + 21) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}` : s; };   // 'HH:MM' UTC -> local
+
+  // ---------- shared pieces
+  function section(id, title, take, ...kids) {
+    const s = el('section', { class: 'f', id: 'f-' + id });
+    s.append(el('h2', {}, title));
+    if (take) { const p = el('p', { class: 'take' }); p.append(html(take)); s.append(p); }
+    kids.flat().forEach(k => k && s.append(k));
+    return s;
+  }
+  function table(cols, rows, opts = {}) {
+    const t = el('table'); const tr = el('tr');
+    cols.forEach(c => tr.append(el('th', { scope: 'col', ...(c.title ? { title: c.title } : {}) }, c.label)));
+    t.append(el('thead', {}, tr)); const tb = el('tbody');
+    rows.forEach(r => {
+      const row = el('tr', opts.hl && opts.hl(r) ? { class: 'hl' } : {});
+      cols.forEach(c => { const v = c.get(r); const td = el('td', c.cls ? { class: c.cls(r) || '' } : {}); td.append(v instanceof Node ? v : txt(v ?? '–')); row.append(td); });
+      tb.append(row);
+    });
+    t.append(tb); return el('div', { class: 'tablebox' }, t);
+  }
+  function tipFor(box) { const t = el('div', { class: 'tip', hidden: '' }); box.append(t); return t; }
+  function showTip(tip, box, x, lines) {
+    tip.innerHTML = ''; lines.forEach((l, i) => { const d = el('div', { class: i === 0 ? 't' : 'r' }); if (i === 0) d.textContent = l; else { d.append(el('span', {}, l[0]), el('b', {}, l[1])); } tip.append(d); });
+    tip.hidden = false; const bw = box.clientWidth, tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(x + 12, bw - tw)) + 'px'; tip.style.top = '4px';
+    if (x + 12 + tw > bw) tip.style.left = Math.max(0, x - tw - 12) + 'px';
+  }
+  const widthOf = box => Math.max(300, box.clientWidth || 640);
+
+  // horizontal bars with optional CI whiskers. rows: {label, v, lo, hi, tip:[...]}
+  function hbars(rows, { fmt = v => f(v), zero = 0, unit = '', color = 'var(--model)' } = {}) {
+    const box = el('div', { class: 'fchart' });
+    requestAnimationFrame(() => {
+      const W = widthOf(box), lw = Math.min(210, W * 0.42), rowH = 26, H = rows.length * rowH + 26, M = { l: lw, r: 50, t: 4, b: 22 };
+      const vals = rows.flatMap(r => [r.v, r.lo, r.hi, zero]).filter(v => v != null && isFinite(v));
+      let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.06 || 0.01; lo -= pad; hi += pad;
+      const X = v => M.l + (W - M.l - M.r) * (v - lo) / (hi - lo);
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+      const ticks = niceTicks(lo, hi, 5);
+      ticks.forEach(t => { svg.append(sv('line', { x1: X(t), x2: X(t), y1: M.t, y2: H - M.b, stroke: 'var(--grid)' })); const tx = sv('text', { x: X(t), y: H - 6, 'text-anchor': 'middle' }); tx.textContent = fmt(t) + unit; svg.append(tx); });
+      svg.append(sv('line', { x1: X(zero), x2: X(zero), y1: M.t, y2: H - M.b, stroke: 'var(--ink-3)' }));
+      rows.forEach((r, i) => {
+        const y = M.t + i * rowH + rowH / 2;
+        const lab = sv('text', { x: M.l - 8, y: y + 4, 'text-anchor': 'end', class: 'lab' }); lab.textContent = r.label; svg.append(lab);
+        if (r.v == null) return;
+        const x0 = X(zero), x1 = X(r.v), h = 12;
+        svg.append(sv('rect', { x: Math.min(x0, x1), y: y - h / 2, width: Math.max(1.5, Math.abs(x1 - x0)), height: h, rx: 3, fill: r.color || color }));
+        if (r.lo != null && r.hi != null) { svg.append(sv('line', { x1: X(r.lo), x2: X(r.hi), y1: y, y2: y, stroke: 'var(--ink)', 'stroke-width': 1.5 })); [r.lo, r.hi].forEach(v => svg.append(sv('line', { x1: X(v), x2: X(v), y1: y - 4, y2: y + 4, stroke: 'var(--ink)', 'stroke-width': 1.5 }))); }
+        const vt = sv('text', { x: Math.max(x1, r.hi != null ? X(r.hi) : x1, x0) + 6, y: y + 4 }); vt.textContent = fmt(r.v) + unit; svg.append(vt);
+        const hit = sv('rect', { x: 0, y: y - rowH / 2, width: W, height: rowH, fill: 'transparent' });
+        hit.addEventListener('pointermove', e => showTip(tip, box, e.clientX - box.getBoundingClientRect().left, [r.label, ...(r.tip || [['value', fmt(r.v) + unit]])]));
+        hit.addEventListener('pointerleave', () => tip.hidden = true); svg.append(hit);
+      });
+      box.prepend(svg);
+    });
+    const tip = tipFor(box); return box;
+  }
+  function niceTicks(lo, hi, n) {
+    const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / p;
+    const st = (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p; const t = [];
+    for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) t.push(+v.toFixed(10)); return t;
+  }
+  // multi-series line over categorical x. series: {name, color, dash, values[]}
+  function lines(xlabels, series, { fmt = v => f(v, 2), yzero = false, ylab = '', bands = null, height = 230, xrot = false } = {}) {
+    const box = el('div', { class: 'fchart' });
+    if (series.length > 1) { const k = el('div', { class: 'keys' }); series.forEach(s => { const sw = sv('svg', { width: 22, height: 8 }); sw.append(sv('line', { x1: 1, y1: 4, x2: 21, y2: 4, stroke: s.color, 'stroke-width': 2.5, 'stroke-linecap': 'round', ...(s.dash ? { 'stroke-dasharray': s.dash } : {}) })); k.append(el('span', {}, [sw, txt(s.name)])); }); box.append(k); }
+    const tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const W = widthOf(box), H = height + (xrot ? 50 : 0), M = { l: 46, r: 16, t: 12, b: xrot ? 78 : 26 };
+      const all = series.flatMap(s => s.values).filter(v => v != null);
+      let lo = yzero ? 0 : Math.min(...all), hi = Math.max(...all); const pad = (hi - lo) * 0.08 || 0.1; if (!yzero) lo -= pad; hi += pad;
+      const n = xlabels.length, X = i => M.l + (W - M.l - M.r) * (n === 1 ? 0.5 : i / (n - 1)), Y = v => H - M.b - (H - M.t - M.b) * (v - lo) / (hi - lo);
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+      if (bands) bands.forEach((b, i) => { if (b) svg.append(sv('rect', { x: X(i) - (X(1) - X(0)) / 2, y: M.t, width: X(1) - X(0), height: H - M.t - M.b, fill: 'var(--drop)', opacity: 0.28 })); });
+      niceTicks(lo, hi, 4).forEach(t => { svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(t), y2: Y(t), stroke: 'var(--grid)' })); const tx = sv('text', { x: M.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = fmt(t); svg.append(tx); });
+      const every = Math.ceil(n / Math.max(2, Math.floor((W - M.l) / (xrot ? 26 : 70))));
+      xlabels.forEach((l, i) => { if (i % every) return; const tx = sv('text', xrot ? { x: X(i), y: H - M.b + 12, 'text-anchor': 'end', transform: `rotate(-38 ${X(i)} ${H - M.b + 12})`, class: 'lab' } : { x: X(i), y: H - 8, 'text-anchor': 'middle' }); tx.textContent = l; svg.append(tx); });
+      if (ylab) { const t = sv('text', { x: 4, y: M.t - 2 }); t.textContent = ylab; svg.append(t); }
+      series.forEach(s => {
+        let d = ''; s.values.forEach((v, i) => { if (v == null) return; d += (d && s.values[i - 1] != null ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); });
+        svg.append(sv('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', ...(s.dash ? { 'stroke-dasharray': s.dash } : {}) }));
+        if (n <= 16) s.values.forEach((v, i) => v != null && svg.append(sv('circle', { cx: X(i), cy: Y(v), r: 4, fill: s.color, stroke: 'var(--surface)', 'stroke-width': 2 })));
+      });
+      const hair = sv('line', { y1: M.t, y2: H - M.b, stroke: 'var(--ink-3)', visibility: 'hidden' }); svg.append(hair);
+      const hit = sv('rect', { x: M.l, y: 0, width: W - M.l - M.r, height: H, fill: 'transparent' }); svg.append(hit);
+      hit.addEventListener('pointermove', e => {
+        const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) * W / r.width;
+        const i = Math.max(0, Math.min(n - 1, Math.round((sx - M.l) / ((W - M.l - M.r) / Math.max(1, n - 1)))));
+        hair.setAttribute('x1', X(i)); hair.setAttribute('x2', X(i)); hair.setAttribute('visibility', 'visible');
+        showTip(tip, box, X(i) * r.width / W, [xlabels[i], ...series.map(s => [s.name, fmt(s.values[i])])]);
+      });
+      hit.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); });
+      box.insertBefore(svg, tip);
+    });
+    return box;
+  }
+  // dots on a log ratio scale, one row per item. rows: {label, v, mark, tip}
+  function ratioDots(rows) {
+    const box = el('div', { class: 'fchart' }); const tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const W = widthOf(box), rowH = 20, M = { l: 96, r: 18, t: 6, b: 24 }, H = rows.length * rowH + M.t + M.b;
+      const lo = Math.log(0.33), hi = Math.log(2.5), X = v => M.l + (W - M.l - M.r) * (Math.log(v) - lo) / (hi - lo);
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+      svg.append(sv('rect', { x: X(0.8), y: M.t, width: X(1.25) - X(0.8), height: H - M.t - M.b, fill: 'var(--chip)' }));
+      [0.4, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2].forEach(t => { svg.append(sv('line', { x1: X(t), x2: X(t), y1: M.t, y2: H - M.b, stroke: t === 1 ? 'var(--ink-3)' : 'var(--grid)' })); const tx = sv('text', { x: X(t), y: H - 7, 'text-anchor': 'middle' }); tx.textContent = '×' + t; svg.append(tx); });
+      rows.forEach((r, i) => {
+        const y = M.t + i * rowH + rowH / 2; const lab = sv('text', { x: M.l - 8, y: y + 4, 'text-anchor': 'end', class: 'lab' }); lab.textContent = r.label; svg.append(lab);
+        const v = Math.min(2.5, Math.max(0.33, r.v));
+        svg.append(sv('line', { x1: X(1), x2: X(v), y1: y, y2: y, stroke: 'var(--rule)', 'stroke-width': 2 }));
+        svg.append(sv('circle', { cx: X(v), cy: y, r: 5, fill: r.mark ? 'var(--c2)' : 'var(--model)', stroke: 'var(--surface)', 'stroke-width': 2 }));
+        const hit = sv('rect', { x: 0, y: y - rowH / 2, width: W, height: rowH, fill: 'transparent' });
+        hit.addEventListener('pointermove', e => showTip(tip, box, e.clientX - box.getBoundingClientRect().left, [r.label, ...r.tip]));
+        hit.addEventListener('pointerleave', () => tip.hidden = true); svg.append(hit);
+      });
+      box.insertBefore(svg, tip);
+    });
+    return box;
+  }
+
+  // scatter: x linear, y = ratio on a log scale. pts: {label, x, y, mark, tip}
+  function ratioScatter(pts, { xlab = '', ylab = '', xfmt = v => f(v, 1) } = {}) {
+    const box = el('div', { class: 'fchart' }); const tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const W = widthOf(box), H = 300, M = { l: 52, r: 16, t: 18, b: 40 };
+      const xs = pts.map(p => p.x); let xlo = Math.min(...xs), xhi = Math.max(...xs); const pd = (xhi - xlo) * 0.06; xlo -= pd; xhi += pd;
+      const ylo = Math.log(0.3), yhi = Math.log(1.6);
+      const X = v => M.l + (W - M.l - M.r) * (v - xlo) / (xhi - xlo), Y = v => H - M.b - (H - M.t - M.b) * (Math.log(Math.min(1.6, Math.max(0.3, v))) - ylo) / (yhi - ylo);
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+      svg.append(sv('rect', { x: M.l, y: Y(1.25), width: W - M.l - M.r, height: Y(0.8) - Y(1.25), fill: 'var(--chip)' }));
+      [0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5].forEach(t => { svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(t), y2: Y(t), stroke: t === 1 ? 'var(--ink-3)' : 'var(--grid)' })); const tx = sv('text', { x: M.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = '×' + t; svg.append(tx); });
+      niceTicks(xlo, xhi, 6).forEach(t => { const tx = sv('text', { x: X(t), y: H - M.b + 16, 'text-anchor': 'middle' }); tx.textContent = xfmt(t); svg.append(tx); });
+      const xl = sv('text', { x: (M.l + W - M.r) / 2, y: H - 4, 'text-anchor': 'middle' }); xl.textContent = xlab; svg.append(xl);
+      const yl = sv('text', { x: 4, y: M.t - 6 }); yl.textContent = ylab; svg.append(yl);
+      pts.forEach(p => {
+        const cx = X(p.x), cy = Y(p.y);
+        svg.append(sv('circle', { cx, cy, r: p.mark ? 6 : 4.5, fill: p.mark ? 'var(--c2)' : 'var(--model)', stroke: 'var(--surface)', 'stroke-width': 2, opacity: p.mark ? 1 : 0.85 }));
+        if (p.mark) { const t = sv('text', { x: cx + 9, y: cy + 4, class: 'lab' }); t.textContent = p.label; svg.append(t); }
+        const hit = sv('circle', { cx, cy, r: 11, fill: 'transparent' });
+        hit.addEventListener('pointermove', e => showTip(tip, box, e.clientX - box.getBoundingClientRect().left, [p.label, ...p.tip]));
+        hit.addEventListener('pointerleave', () => tip.hidden = true); svg.append(hit);
+      });
+      box.insertBefore(svg, tip);
+    });
+    return box;
+  }
+
+  // ---------- the sections
+  function render() {
+    const root = $('#fnd'); root.innerHTML = '';
+    const D = F.data, C = F.comparison, rowsC = C.rows, fin = rowsC.find(r => r.model === 'Final simple model'), a17 = rowsC.find(r => r.model.startsWith('17a')), gk = rowsC[0], b16 = rowsC.find(r => r.model.startsWith('16c'));
+    const intro = el('p', { class: 'take' }); intro.append(html(`The main results behind the thesis, all scored the same way: leave-one-storm-out predictions on ${D.minutes_abi.toLocaleString()} minutes with an ABI scan, ${D.storm_groups} storm groups, ${D.lma_flashes.toLocaleString()} LMA flashes within 100 km of the network centre. Only the LMA dropout documented by Lang et al. (2020) is excluded. Scores: <b>log error</b> = RMSE of log(1+flashes) over active 10-min blocks (≥ 10 flashes/min); <b>R²</b> on 15-min windows around ABI scans; <b>rise corr</b> = correlation of 10-min changes in big storms.`));
+    root.append(intro);
+
+    // 1. progress
+    const P = F.progress;
+    root.append(section('progress', 'From the first model to the final one',
+      `Log error fell from <b>${f(P[0].log_error)}</b> for the gridded starting point to <b>${f(P[P.length - 1].log_error)}</b> for the final simple model. The biggest steps were storm objects, the 5 missing storm days and the LMA network state. Every iteration is re-scored on today's minutes; iterations made before the 5 added days have no prediction on those days.`,
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'Log error ↓'), lines(P.map(p => p.label), [{ name: 'Log error', color: 'var(--model)', values: P.map(p => p.log_error) }], { fmt: v => f(v, 3), xrot: true })]),
+        el('div', {}, [el('h3', {}, 'R² (15 min) and rise corr ↑'), lines(P.map(p => p.label), [{ name: 'R² 15 min', color: 'var(--c1)', values: P.map(p => p.r2_15) }, { name: 'Rise corr', color: 'var(--c2)', dash: '6 3', values: P.map(p => p.rise_corr) }], { fmt: v => f(v, 3), xrot: true })])])));
+
+    // 2. comparison + ablation
+    const bt = C.bootstrap;
+    const comp = table([
+      { label: 'Model', get: r => r.model }, { label: 'Log error ↓', get: r => f(r.log_error) }, { label: 'Storm / within', title: 'Split of the 10-min log error into a per-storm offset and the rest', get: r => `${f(r.storm_level)} / ${f(r.within_storm)}` },
+      { label: 'R² 15 min ↑', get: r => f(r.r2_15) }, { label: 'RMSE 15 min ↓', get: r => f(r.rmse_15, 0) }, { label: 'Rise corr ↑', get: r => f(r.rise_corr, 2) },
+      { label: 'Storm total |log| ↓', get: r => f(r.storm_total) }], rowsC, { hl: r => r.model === 'Final simple model' });
+    const abl = C.ablation.filter(r => r.run !== '17a (reference)' && r.run !== 'full');
+    const ref = C.ablation.find(r => r.run === '17a (reference)');
+    const ablT = table([
+      { label: 'Change to 17a', get: r => ABL[r.run] || r.run }, { label: 'Log error', get: r => f(r['log error']) },
+      { label: 'Δ vs 17a [95% CI]', get: r => `${sgn(r['d log'])} [${sgn(r['CI lo'])}, ${sgn(r['CI hi'])}]`, cls: r => r['d log'] > 0.005 ? 'pos' : (r['CI hi'] < 0 ? 'neg' : '') },
+      { label: 'Rise corr', get: r => `${f(r['rise corr'], 3)} (${sgn(r['rise corr'] - ref['rise corr'], 3)})` }, { label: 'R² 15 min', get: r => f(r['R2 15min']) },
+      { label: 'Kept?', get: r => r['keep?'] === 'yes' ? 'yes' : 'no' }], abl.sort((a, b) => a['d log'] - b['d log']));
+    root.append(section('compare', 'The final simple model',
+      `One storm-object model, trained once. It keeps most of the gain over the simplest baseline (<b>${f(gk.log_error)} → ${f(fin.log_error)}</b>, Δ ${sgn(bt.final_vs_glmk.d)} [${sgn(bt.final_vs_glmk.lo)}, ${sgn(bt.final_vs_glmk.hi)}]) and is ${sgn(bt.final_vs_16c.d)} from the best three-model blend [${sgn(bt.final_vs_16c.lo)}, ${sgn(bt.final_vs_16c.hi)}]. Each simplification was kept only if log error rose by less than 0.005 and rise corr fell by less than 0.01.`,
+      comp, el('h3', {}, 'Ablation: one change at a time from 17a'), ablT,
+      el('p', { class: 'src' }, 'Δ and CI: storm bootstrap of the 10-min log error (1,000 resamples of storm groups). Rows are separate retrains; the final model combines the kept changes. Code: models/ablate.py, models/eval_final.py.')));
+
+    // 3. how it works
+    root.append(section('how', 'How the final model works', `What happens to one minute of data, in order. Each step lists why it is there.`, howItWorks(D)));
+
+    // 4. drivers
+    const G = F.drivers;
+    root.append(section('drivers', 'What the model relies on',
+      `Each bar is a full retrain without one group of inputs: how much worse the log error gets. <b>GLM rate and its history</b> and <b>storm geometry</b> (distance from the LMA network) carry the model; the <b>LMA network state</b> is the next most important input. Regional context and time of day add nothing.`,
+      hbars(G.groups.map(g => ({ label: g.group, v: g.d_log, lo: g.lo, hi: g.hi, tip: [['Δ log error', sgn(g.d_log)], ['95% CI', `${sgn(g.lo)} to ${sgn(g.hi)}`], ['Δ rise corr', sgn(g.d_rise)]] })), { fmt: v => sgn(v) }),
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'LMA flashes per GLM flash vs distance of the storm'), lines(G.k_by_distance.map(r => r.bin.replace(/[(\]]/g, '').replace(', ', '–') + ' km'), [{ name: 'LMA per GLM flash', color: 'var(--model)', values: G.k_by_distance.map(r => r.k) }], { yzero: true })]),
+        el('div', {}, [el('h3', {}, 'LMA flashes per GLM flash vs working LMA stations'), lines(G.k_by_stations.map(r => r.stations + ' st.'), [{ name: 'LMA per GLM flash', color: 'var(--model)', values: G.k_by_stations.map(r => r.k) }], { yzero: true })])]),
+      el('p', { class: 'src' }, 'Curves are observed ratios (storm objects by nearest GLM-flash distance; minutes by the day’s median number of stations listed in the LMA file headers), the relations the model has to learn.')));
+
+    // 5. LMA truth
+    const LT = F.lma_truth, sizes = LT.sizes, cols = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'], big = LT.large_flash_test;
+    root.append(section('lma', 'The LMA is not an absolute truth',
+      `Seen against GLM (which views the whole area the same way), the LMA counts <b>small flashes ${f(LT.range_size[0][sizes[0]] / LT.range_size[LT.range_size.length - 1][sizes[0]], 1)}× more often near the centre than at 80–100 km</b>; flashes of 50 km² and more are counted about equally everywhere. Restricting the truth to flashes ≥ 5 km² halves the storm-to-storm spread of LMA/GLM (${f(big.truth_spread_all)} → ${f(big.truth_spread_big)}) but leaves the model error unchanged (${f(big.model_all.total)} vs ${f(big.model_big.total)} on the same blocks): the model already absorbs the predictable range and network effects.`,
+      lines(LT.range_size.map(r => r.ring), sizes.map((s, i) => ({ name: s, color: cols[i], values: LT.range_size.map(r => r[s]) })), { yzero: true, ylab: 'LMA flashes per GLM flash' }),
+      table([{ label: 'Distance', get: r => r.ring }, ...sizes.map(s => ({ label: s, get: r => f(r[s], 2) })), { label: 'All', get: r => f(r.all, 2) }, { label: 'Sources per flash', get: r => f(r.sources, 0) }], LT.range_size),
+      el('h3', {}, 'Large-flash truth test'),
+      table([{ label: 'Truth', get: r => r[0] }, { label: 'Spread of storm log LMA/GLM', get: r => f(r[1]) }, { label: 'Model log error', get: r => f(r[2].total) }, { label: 'Storm / within', get: r => `${f(r[2].storm)} / ${f(r[2].within)}` }, { label: 'Counting-noise floor', get: r => f(r[2].floor) }, { label: 'Storms off by > ×1.25', get: r => `${r[3]} of ${big.n_storms}` }],
+        [['All flashes', big.truth_spread_all, big.model_all, big.storms_off_125[0]], ['Flashes ≥ 5 km²', big.truth_spread_big, big.model_big, big.storms_off_125[1]]]),
+      el('p', { class: 'src' }, 'Range table: all minutes of the study, flashes within 100 km. Large-flash test: ' + big.source + '.')));
+
+    // 6. GLM DE
+    const DE = F.glm_de;
+    root.append(section('de', 'GLM misses small flashes and some storms',
+      `GLM detects <b>${f(DE.overall * 100, 0)}%</b> of LMA flashes overall, from ${f(DE.by_size[0].de * 100, 0)}% of flashes under 1 km² to ${f(DE.by_size[DE.by_size.length - 1].de * 100, 0)}% of flashes of 50 km² and more. Per storm the detection efficiency ranges widely, and the model corrects much of it: low-detection storms are not automatically under-predicted.`,
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'Detection efficiency by LMA flash size (km²)'), hbars(DE.by_size.map(r => ({ label: r.size + ' km²', v: r.de * 100, tip: [['detected', f(r.de * 100, 0) + '%'], ['LMA flashes', r.n.toLocaleString()]] })), { fmt: v => f(v, 0), unit: '%' })]),
+        el('div', {}, [el('h3', {}, 'Per storm: detection efficiency vs final model total'), table([{ label: 'Storm', get: r => r.storm }, { label: 'GLM DE', get: r => r.de == null ? '–' : f(r.de * 100, 0) + '%' }, { label: 'Model / LMA', get: r => '×' + f(r.ratio, 2) }], DE.per_storm.filter(r => r.de != null).sort((a, b) => a.de - b.de))])]),
+      el('p', { class: 'src' }, DE.source + '.')));
+
+    // 7. dropouts
+    const DR = F.dropouts, rr = DR.rows;
+    root.append(section('dropouts', 'LMA station dropouts: only the documented case is removed',
+      `On 2019-01-25 the network briefly fell to 6 stations (${DR.paper}). The share of sources heard by 7 or more stations collapses and the LMA flash count drops while GLM keeps rising. Those 30 minutes are the only dropout excluded. A statistical rule flagged ${DR.flagged_statistical} files, but ${DR.flagged_to7} of them were drops to 7 stations, which Lang et al. still consider usable, so they were put back.`,
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'Share of sources heard by ≥ 7 stations'), lines(rr.map(r => toLocal(r.t)), [{ name: 'Share ≥ 7 stations', color: 'var(--model)', values: rr.map(r => r.share7) }], { yzero: true, bands: rr.map(r => r.dropout), fmt: v => f(v, 2) })]),
+        el('div', {}, [el('h3', {}, 'Flashes per 10 min'), lines(rr.map(r => toLocal(r.t)), [{ name: 'LMA', color: 'var(--lma)', values: rr.map(r => r.lma) }, { name: 'GLM', color: 'var(--glm)', dash: '2 3', values: rr.map(r => r.glm) }], { yzero: true, bands: rr.map(r => r.dropout), fmt: v => f(v, 0) })])]),
+      el('p', { class: 'src' }, 'Amber: the excluded files (data_clean/lma_unreliable_periods_paper.csv). Córdoba local time (UTC−3).')));
+
+    // 8. errors
+    const E = F.errors, st = E.storms;
+    root.append(section('errors', 'Where the error remains',
+      `Of the final model's 10-min log error, the per-storm offset is <b>${f(E.storm_level)}</b> and the within-storm part <b>${f(E.within_storm)}</b> (they add in quadrature). The within-storm part, how the rate rises and falls inside a storm, is the larger share; counting noise explains only about 0.05 of it. The storm-level part is a factor per storm that neither GLM nor ABI shows. The most under-predicted days are of two kinds: storms whose <b>flashes sit deep below the cloud top</b>, so GLM sees few of them (2018-12-11, 2019-01-08, 2019-02-22, 2019-03-31; see the next section), and a <b>shallow, warm-topped storm</b> (2018-12-20) that the model scales down because its ABI cloud tops are warm.`,
+      ratioDots(st.map(r => ({ label: r.storm, v: r.ratio, mark: r.ratio < 0.8, tip: [['model / LMA', '×' + f(r.ratio, 2)], ['LMA flashes', r.lma.toLocaleString()], ['LMA / GLM', f(r.lma_glm, 1)], ['GLM detection', r.de == null ? '–' : f(r.de * 100, 0) + '%'], ['echo above flashes', r.depth == null ? '–' : f(r.depth, 1) + ' km'], ['median flash height', r.flash_alt == null ? '–' : f(r.flash_alt, 1) + ' km'], ['30-dBZ echo top', r.top30 == null ? '–' : f(r.top30, 1) + ' km']] }))),
+      el('p', { class: 'src' }, `Totals per storm day (a day starts at ${String((E.split_utc + 21) % 24).padStart(2, '0')}:00 local time, so a storm group that runs over two days is split; 2019-01-08 used to hide behind 01-09), final model / LMA, days with ≥ 1,000 LMA flashes; grey band = within ×1.25; orange = under ×0.8.`)));
+
+    // 8b. the 01-08 case
+    const K = F.case_0108, KC = K.corr, kb = K.blocks.filter((r, i, a) => a.slice(0, i + 1).some(x => x.lma > 0)), kv = K.volumes;
+    const named = new Set(['2018-12-11', '2019-01-08', '2019-02-22', '2019-03-31', '2018-12-20']);
+    root.append(section('case0108', '8 January 2019: flashes deep under the cloud top',
+      `From 13:00 to 16:30 local time the final model predicts <b>×${f(K.afternoon.ratio, 2)}</b> of the ${K.afternoon.lma.toLocaleString()} LMA flashes (LMA/GLM ${f(K.afternoon.lma_glm, 1)}); every earlier model also gave about half. The timing is right, only the level is off. The storm was 75–90 km north of the network at local noon, and GLM detected about half of the flashes the LMA mapped, in every flash-size class. The flashes were <b>low</b> (median about 8.4 km, against about 10 km usually) under 12–14 km radar echo tops, so <b>about 4.4 km of cloud sat above them</b>, the second most of any storm day. Light from flashes that deep is scattered and absorbed before it leaves the cloud top, so GLM misses them. Over ${K.n_days} storm days with radar, this <b>echo depth above the flashes</b> tracks both LMA/GLM (ρ = ${f(KC.depth_lmaglm, 2)}) and the final model's error (ρ = ${f(KC.depth_err, 2)}), better than the echo top alone (${f(KC.top30_err, 2)}). Within storms it gives ρ = ${f(KC.within_depth_err, 2)}, against ${f(KC.within_top30_err, 2)} for the echo top. It cannot be a model input: flash height comes from the LMA, the truth being predicted. The radar alone gives only the echo top, which rises with flash height (ρ = ${f(KC.top30_flash_alt, 2)}) and so says little about how far the flashes sit below it. Ruled out for this day: the 100-km circle (counting LMA to 125 km keeps LMA/GLM 5.6–6.6), daytime (other far, noon blocks are predicted right) and the network (8 stations, the median).`,
+      el('div', { class: 'grid2' }, [
+        el('div', {}, [el('h3', {}, 'Flashes per 10 min, 2019-01-08 (local time)'), lines(kb.map(r => toLocal(r.t)), [{ name: 'LMA', color: 'var(--lma)', values: kb.map(r => r.lma) }, { name: 'Final model', color: 'var(--model)', values: kb.map(r => r.p) }, { name: 'GLM', color: 'var(--glm)', dash: '2 3', values: kb.map(r => r.glm) }], { yzero: true, fmt: v => f(v, 0) })]),
+        el('div', {}, [el('h3', {}, 'Radar echo top vs flash height, per radar scan (km, local time)'), lines(kv.map(r => toLocal(r.t)), [{ name: '30-dBZ echo top', color: 'var(--radar)', values: kv.map(r => r.top30) }, { name: 'Median LMA flash height', color: 'var(--lma)', values: kv.map(r => r.flash_alt) }], { yzero: true, fmt: v => f(v, 1) })])]),
+      el('h3', {}, `Every storm day with radar: echo depth above the flashes vs model error`),
+      ratioScatter(K.days.map(r => ({ label: r.day, x: r.depth, y: r.ratio, mark: named.has(r.day), tip: [['model / LMA (radar scans)', '×' + f(r.ratio, 2)], ['echo above flashes', f(r.depth, 1) + ' km'], ['median flash height', f(r.flash_alt, 1) + ' km'], ['30-dBZ echo top', f(r.top30, 1) + ' km'], ['LMA / GLM', f(r.lma_glm, 1)], ['LMA flashes', r.lma.toLocaleString()]] })), { xlab: 'LMA-weighted 30-dBZ echo top minus median LMA flash height (km)', ylab: 'final model / LMA' }),
+      el('p', { class: 'src' }, `${K.n_volumes.toLocaleString()} RMA1 scans, 10 min of LMA flashes before each scan, echo top over the flash cells (±5 km for parallax); storm days with ≥ 500 LMA flashes in those scans. ρ = Spearman. Source: ${K.source}. Orange: days named in the text.`)));
+
+    // 9. negatives
+    root.append(section('negative', 'What did not help', `Ideas that were tested and not adopted, with the result as measured. Several are thesis findings in themselves.`,
+      table([{ label: 'Idea', get: r => r.what }, { label: 'Result (Δ log error unless stated)', get: r => r.result }, { label: 'Why', get: r => r.why }], F.negative)));
+  }
+  const ABL = { seeds1: '1 seed instead of 3', offset: 'GLM-offset variant only', plain: 'No-offset variant only', no_regional: 'Without regional context',
+    no_time: 'Without time of day', no_extra_abi: 'Without extra ABI channels', no_l2: 'Without GLM L2 detail', no_abi_c13: 'Without ABI 10.3 µm cold tops',
+    no_size_energy: 'Without GLM flash size/energy', no_network: 'Without LMA network state', no_geometry: 'Without geometry (distance)',
+    no_glm_rate: 'Without GLM rate history', glm_only: 'GLM-only model (no ABI at all)', bg_simple: 'Background from regional GLM rate only' };
+
+  function howItWorks(D) {
+    const steps = [
+      ['Storm objects from GLM', 'Every minute, GLM flashes of the last 10 minutes are linked into storm objects (flashes within a few km of each other), tracked from minute to minute. A storm object is the unit the model predicts for, so a storm far from the LMA network and one near it get their own distance and their own correction.'],
+      ['LMA flashes assigned to objects', 'Each LMA flash within 100 km goes to the nearest storm object; flashes far from every object form a small regional background (under 1% of LMA flashes). The model learns LMA flashes per object per minute.'],
+      ['Inputs per object and minute', 'GLM rate now and over the last 2–20 minutes, its trend and the storm’s age; flash size and energy; GLM L2 detail (flash extent density, smallest flash area); distance from the network centre and storm spread; ABI cloud-top temperatures around the object; the number of LMA stations listed in each 10-min LMA file header (and the day’s median), which is fixed before any flash is located, so it does not leak the truth.'],
+      ['LightGBM with a GLM offset', 'A Tweedie gradient-boosting model starts from the GLM rate times the average LMA/GLM ratio and learns a multiplicative correction from the inputs. Tweedie suits counts with many zeros and a heavy tail.'],
+      ['Sum to a regional rate', 'The object predictions are summed with the background prediction to give LMA flashes per minute within 100 km. Minutes without a recent ABI scan use the same model without the ABI inputs.'],
+      ['Leave one storm out', `Each storm group (${D.storm_groups}) is predicted by a model trained on all other storms, with a 60-minute gap, so every score is an out-of-sample score for a storm the model never saw.`],
+    ];
+    const ol = el('ol', { class: 'pipe' });
+    steps.forEach(([t, p]) => ol.append(el('li', {}, el('div', {}, [el('b', {}, t), el('p', {}, p)]))));
+    const defs = el('dl', { class: 'defs' });
+    [['Log error', 'RMSE of log(1 + flashes) over 10-min blocks with at least 100 LMA flashes. Treats a factor-2 miss the same in small and big storms.'],
+     ['Storm / within', 'Log error split into each storm’s average offset (level) and the variation around it (shape).'],
+     ['R² and RMSE 15 min', 'On 15-min windows around each ABI scan, in flashes; dominated by the biggest storms.'],
+     ['Rise corr', 'Correlation of predicted and observed changes between consecutive 10-min blocks when either has ≥ 20 flashes/min.'],
+     ['Storm bootstrap', 'Storm groups resampled 1,000 times to give a 95% interval for a difference in log error.']].forEach(([k, v]) => { defs.append(el('dt', {}, k), el('dd', {}, v)); });
+    return [ol, el('h3', {}, 'Scores used throughout'), defs];
+  }
+
+  // ---------- recent storms (GOES-19, no LMA): model estimate vs GLM
+  let RC = null;
+  const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const p2 = n => String(n).padStart(2, '0');
+  const LOFF = -180;                                       // Cordoba local time = UTC - 3 h
+  const lt = d => new Date(d.getTime() + LOFF * 60000);
+  const hmU = d => `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+  const hm = d => hmU(lt(d));                              // local time
+  const dl = d => { const x = lt(d); return `${x.getUTCDate()} ${MONS[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
+  function movAvg(v, w) { const h = Math.floor(w / 2); return v.map((_, i) => { let s = 0, c = 0; for (let j = Math.max(0, i - h); j <= Math.min(v.length - 1, i + h); j++) { s += v[j]; c++; } return s / c; }); }
+  function recentChart(ev) {
+    const box = el('div', { class: 'fchart' });
+    const S = [{ name: 'Estimated LMA flashes (model)', color: 'var(--model)', w: 2.4, v: movAvg(ev.pred, 5) },
+               { name: 'GLM flashes (GOES-19, as observed)', color: 'var(--glm)', w: 1.8, dash: '1.5 3.5', v: movAvg(ev.glm, 5) }];
+    const k = el('div', { class: 'keys' });
+    S.forEach(s => { const sw = sv('svg', { width: 22, height: 8 }); sw.append(sv('line', { x1: 1, y1: 4, x2: 21, y2: 4, stroke: s.color, 'stroke-width': 2.5, 'stroke-linecap': 'round', ...(s.dash ? { 'stroke-dasharray': s.dash } : {}) })); k.append(el('span', {}, [sw, txt(s.name)])); });
+    box.append(k);
+    const tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const W = widthOf(box), H = Math.round(Math.min(320, Math.max(220, W * 0.3))), M = { l: 46, r: 14, t: 12, b: 28 };
+      const m = ev.m, n = m.length, span = Math.max(1, m[n - 1]), t0 = new Date(ev.t0).getTime();
+      const vmax = Math.max(...S.flatMap(s => s.v)); const tk = niceTicks(0, vmax * 1.05, 4), top = Math.max(tk[tk.length - 1], vmax * 1.05);
+      const X = mm => M.l + (W - M.l - M.r) * mm / span, Y = v => H - M.b - (H - M.t - M.b) * v / top;
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Estimated LMA and GLM flash rate, ${dl(new Date(t0))}` });
+      tk.forEach(t => { svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(t), y2: Y(t), stroke: 'var(--grid)' })); const tx = sv('text', { x: M.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = f(t, 0); svg.append(tx); });
+      const yl = sv('text', { x: 4, y: M.t + 8 }); yl.textContent = '/min'; svg.append(yl);
+      const stepMin = [30, 60, 120, 180, 360].find(s => span / s <= Math.max(4, Math.floor((W - M.l) / 80))) || 720;
+      let lastDay = lt(new Date(t0)).getUTCDate();
+      const tz = sv('text', { x: W - M.r, y: M.t + 8, 'text-anchor': 'end', class: 'tz' }); tz.textContent = 'local time (UTC−3)'; svg.append(tz);
+      for (let a = Math.ceil((t0 / 60000 + LOFF) / stepMin) * stepMin - LOFF; a <= t0 / 60000 + span; a += stepMin) {
+        const x = X(a - t0 / 60000), d = new Date(a * 60000), ld = lt(d);
+        svg.append(sv('line', { x1: x, x2: x, y1: H - M.b, y2: H - M.b + 4, stroke: 'var(--ink-3)' }));
+        const tx = sv('text', { x, y: H - 9, 'text-anchor': 'middle' }); tx.textContent = ld.getUTCDate() !== lastDay ? `${ld.getUTCDate()} ${MONS[ld.getUTCMonth()]} ${hm(d)}` : hm(d); lastDay = ld.getUTCDate(); svg.append(tx);
+      }
+      svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: H - M.b, y2: H - M.b, stroke: 'var(--rule)' }));
+      [...S].reverse().forEach(s => { let d = ''; s.v.forEach((v, i) => { d += (i ? 'L' : 'M') + X(m[i]).toFixed(1) + ' ' + Y(v).toFixed(1); });
+        svg.append(sv('path', { d, fill: 'none', stroke: s.color, 'stroke-width': s.w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...(s.dash ? { 'stroke-dasharray': s.dash } : {}) })); });
+      const hair = sv('line', { y1: M.t, y2: H - M.b, stroke: 'var(--ink-3)', visibility: 'hidden' }); svg.append(hair);
+      const dots = S.map(s => { const c = sv('circle', { r: 4, fill: s.color, stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }); svg.append(c); return c; });
+      const hit = sv('rect', { x: M.l, y: 0, width: W - M.l - M.r, height: H, fill: 'transparent' }); svg.append(hit);
+      const move = e => {
+        const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) * W / r.width;
+        const i = Math.max(0, Math.min(n - 1, Math.round((sx - M.l) / (W - M.l - M.r) * (n - 1))));
+        hair.setAttribute('x1', X(m[i])); hair.setAttribute('x2', X(m[i])); hair.setAttribute('visibility', 'visible');
+        S.forEach((s, j) => { dots[j].setAttribute('cx', X(m[i])); dots[j].setAttribute('cy', Y(s.v[i])); dots[j].setAttribute('visibility', 'visible'); });
+        const d = new Date(t0 + m[i] * 60000);
+        showTip(tip, box, X(m[i]) * r.width / W, [`${hm(d)} local (${hmU(d)} UTC) · 5-min mean`, ['Estimated LMA', f(S[0].v[i], 0) + '/min'], ['GLM', f(S[1].v[i], 0) + '/min'], ['LMA per GLM', S[1].v[i] >= 1 ? f(S[0].v[i] / S[1].v[i], 1) : '–']]);
+      };
+      hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+      hit.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); dots.forEach(c => c.setAttribute('visibility', 'hidden')); });
+      box.insertBefore(svg, tip);
+    });
+    return box;
+  }
+  function renderRecent() {
+    const root = $('#rec'); root.innerHTML = '';
+    const intro = el('p', { class: 'take' });
+    intro.append(html(`The final model (6-km storm objects) run from the raw satellite archive with <code>pipeline.py predict --no-lma</code> on recent storms near Córdoba. There is no LMA any more, so the blue line is an <b>estimate</b>: the flashes per minute a complete Córdoba LMA (all 10 stations) would have counted within 100 km of the network centre. Since April 2025 the data come from GOES-19, whose GLM is more sensitive than GOES-16's; its flashes are corrected to the GOES-16 scale before the model sees them (estimates otherwise ×1.1 too high). The grey line is GLM as GOES-19 observed it. Times are Córdoba local time (UTC−3). Built ${RC.built}.`));
+    root.append(intro);
+    RC.storms.forEach(ev => {
+      const t0 = new Date(ev.t0), t1 = new Date(t0.getTime() + ev.m[ev.m.length - 1] * 60000), pk = new Date(ev.peak_t);
+      const s = el('section', { class: 'f' });
+      s.append(el('h2', {}, `${dl(t0)} · ${hm(t0)}–${dl(t1) !== dl(t0) ? dl(t1) + ' ' : ''}${hm(t1)} local`));
+      const st = el('div', { class: 'stats' });
+      const chip = (l, v) => { const c = el('span', { class: 'chip' }); c.append(txt(l + ' '), el('b', {}, v)); st.append(c); };
+      chip('Estimated LMA flashes', f(ev.tot_pred, 0)); chip('GLM flashes', f(ev.tot_glm, 0)); chip('LMA per GLM flash', '×' + f(ev.tot_pred / ev.tot_glm, 1));
+      chip('Peak estimate', `${f(ev.peak_pred, 0)}/min at ${hm(pk)} local`); chip('Peak GLM', f(ev.peak_glm, 0) + '/min');
+      s.append(st, recentChart(ev));
+      s.append(el('p', { class: 'src' }, `Flashes within 100 km of the LMA centre (−31.7°, −64.1°), 5-min means; ${ev.end_note}. No ground truth: the LMA operated only during RELAMPAGO (2018–19).`));
+      root.append(s);
+    });
+  }
+
+
+  // ---------- lightning jumps (Step 0: are the LMA reference jumps sensible?)
+  let JD = null, jOnly = true;
+  function jumpStats(n) {        // same rule as models/jumps/jumps.py; n may contain null (not covered)
+    const L = n.length, r2 = Array(L).fill(null), dd = Array(L).fill(null), thr = Array(L).fill(null), sg = Array(L).fill(null);
+    for (let i = 1; i < L; i++) if (n[i] != null && n[i - 1] != null) r2[i] = (n[i] + n[i - 1]) / 2;
+    for (let i = 3; i < L; i++) if (r2[i] != null && r2[i - 2] != null) dd[i] = (r2[i] - r2[i - 2]) / 2;
+    for (let i = 13; i < L; i++) {
+      const v = [2, 4, 6, 8, 10].map(k => dd[i - k]); if (v.some(x => x == null) || r2[i - 2] == null) continue;
+      const m = v.reduce((a, b) => a + b) / 5, sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / 4);
+      sg[i] = sd; thr[i] = Math.max(10, r2[i - 2] + 4 * sd);      // 2-min rate needed for a 2-sigma jump
+    }
+    return { r2, dd, thr, sg };
+  }
+  const DETC = [['GLM rule', 'var(--glm)'], ['Model rule', 'var(--model)'], ['Classifier', 'var(--compare)']];
+  const r2of = v => v.map((x, i) => i && x != null && v[i - 1] != null ? (x + v[i - 1]) / 2 : null);
+  function jumpChart(n, t0ms, j2, j3, { height = 150, label = '', g = null, p = null, al = null, jd = null, jl = null } = {}) {
+    const box = el('div', { class: 'fchart' });
+    const tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const strip = al ? 36 : 0;
+      const W = widthOf(box), H = height + strip, M = { l: 40, r: 10, t: 10, b: 24 + strip };
+      const g2 = g ? r2of(g) : null, p2 = p ? r2of(p) : null;
+      const { r2, dd, thr, sg } = jumpStats(n), L = n.length, span = Math.max(1, L - 1);
+      const vmax = Math.max(10, ...r2.filter(v => v != null), ...(p2 || []).filter(v => v != null), ...thr.filter(v => v != null).map(v => Math.min(v, 1.4 * Math.max(10, ...r2.filter(x => x != null)))));
+      const tk = niceTicks(0, vmax * 1.08, H < 170 ? 3 : 4), top = Math.max(tk[tk.length - 1], vmax * 1.08);
+      const X = i => M.l + (W - M.l - M.r) * i / span, Y = v => H - M.b - (H - M.t - M.b) * Math.min(v, top) / top;
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label });
+      tk.forEach(t => { svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(t), y2: Y(t), stroke: 'var(--grid)' })); const tx = sv('text', { x: M.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = f(t, 0); svg.append(tx); });
+      const hist = Math.min(13, L - 1);       // no jump possible without 13 min of history
+      svg.append(sv('rect', { x: X(0), y: M.t, width: X(hist) - X(0), height: H - M.t - M.b, fill: 'var(--grid)', opacity: 0.6 }));
+      n.forEach((v, i) => { if (v == null) svg.append(sv('rect', { x: X(i) - 0.5, y: M.t, width: Math.max(1, X(1) - X(0)), height: H - M.t - M.b, fill: 'var(--drop)', opacity: 0.25 })); });
+      const stepMin = [5, 10, 15, 30, 60, 120, 180].find(s => span / s <= Math.max(3, Math.floor((W - M.l) / 70))) || 360;
+      const a0 = t0ms / 60000;
+      for (let a = Math.ceil((a0 + LOFF) / stepMin) * stepMin - LOFF; a <= a0 + span; a += stepMin) {
+        const x = X(a - a0); svg.append(sv('line', { x1: x, x2: x, y1: H - M.b, y2: H - M.b + 4, stroke: 'var(--ink-3)' }));
+        const tx = sv('text', { x, y: H - strip - 8, 'text-anchor': 'middle' }); tx.textContent = hm(new Date(a * 60000)); svg.append(tx);
+      }
+      svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: H - M.b, y2: H - M.b, stroke: 'var(--rule)' }));
+      if (al) {                      // alert strip: one row per detector; filled = matched a jump, hollow = false alert
+        DETC.forEach(([nm, col], r) => {
+          const y = H - strip + 4 + r * 11;
+          const lb = sv('text', { x: M.l - 6, y: y + 4, 'text-anchor': 'end', style: 'font-size:9.5px' }); lb.textContent = ['GLM', 'Mdl', 'Clf'][r]; svg.append(lb);
+          svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: y, y2: y, stroke: 'var(--grid)' }));
+        });
+        al.forEach(([i, r, h]) => { const y = H - strip + 4 + r * 11, col = DETC[r][1];
+          svg.append(sv('path', { d: `M${X(i) - 4.5} ${y + 4}L${X(i)} ${y - 4}L${X(i) + 4.5} ${y + 4}Z`, fill: h ? col : 'var(--surface)', stroke: col, 'stroke-width': 1.5 })); });
+      }
+      const path = (v, attrs) => { let d = '', pen = false; v.forEach((y, i) => { if (y == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(y).toFixed(1); pen = true; }); svg.append(sv('path', { d, fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...attrs })); };
+      path(thr, { stroke: 'var(--ink-3)', 'stroke-width': 1.2, 'stroke-dasharray': '3 3' });
+      if (g2) path(g2, { stroke: 'var(--glm)', 'stroke-width': 1.6, 'stroke-dasharray': '1.5 3' });
+      if (p2) path(p2, { stroke: 'var(--model)', 'stroke-width': 1.6 });
+      path(r2, { stroke: 'var(--lma)', 'stroke-width': 2 });
+      const s3 = new Set(j3);
+      j2.forEach((i, q) => { if (r2[i] == null) return; const last = !jl || jl[q];
+        svg.append(sv('line', { x1: X(i), x2: X(i), y1: M.t, y2: H - M.b, stroke: 'var(--ink)', 'stroke-width': 1, opacity: last ? 0.35 : 0.15 }));
+        svg.append(sv('circle', last ? { cx: X(i), cy: Y(r2[i]), r: 4, fill: 'var(--ink)', stroke: 'var(--surface)', 'stroke-width': 1.5 }
+                                      : { cx: X(i), cy: Y(r2[i]), r: 3.2, fill: 'var(--surface)', stroke: 'var(--ink-2)', 'stroke-width': 1.5 })); });
+      j3.forEach(i => { if (r2[i] == null) return; svg.append(sv('circle', { cx: X(i), cy: Y(r2[i]), r: 7.5, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1.5 })); });
+      const hair = sv('line', { y1: M.t, y2: H - M.b, stroke: 'var(--ink-3)', visibility: 'hidden' }); svg.append(hair);
+      const hit = sv('rect', { x: M.l, y: 0, width: W - M.l - M.r, height: H, fill: 'transparent' }); svg.append(hit);
+      const s2 = new Set(j2);
+      const move = e => {
+        const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) * W / r.width;
+        const i = Math.max(0, Math.min(L - 1, Math.round((sx - M.l) / (W - M.l - M.r) * span)));
+        hair.setAttribute('x1', X(i)); hair.setAttribute('x2', X(i)); hair.setAttribute('visibility', 'visible');
+        const d = new Date(t0ms + i * 60000);
+        const lines = [`${hm(d)} local (${hmU(d)} UTC)`, ['LMA, 2-min mean', n[i] == null ? 'not covered' : f(r2[i], 1) + '/min'],
+          ['Change (DFRDT)', dd[i] == null ? '–' : f(dd[i], 1) + '/min²'], ['2σ of previous 10 min', sg[i] == null ? 'no history' : f(2 * sg[i], 1) + '/min²']];
+        if (p2) lines.push(['Model LMA estimate', p2[i] == null ? '–' : f(p2[i], 1) + '/min'], ['Raw GLM', g2[i] == null ? '–' : f(g2[i], 1) + '/min']);
+        if (s2.has(i)) { const k = j2.indexOf(i), last = !jl || jl[k];
+          lines.push(['Jump', (s3.has(i) ? '2σ and 3σ' : '2σ') + (jl ? (last ? ', lasting' : ', brief') : '')]);
+          if (jd) lines.push(['Caught by', last ? (DETC.filter((_, r) => (jd[k] || [])[r]).map(d => d[0]).join(', ') || 'none') : 'not scored (brief)']); }
+        const near = al ? al.filter(a => Math.abs(a[0] - i) <= 1) : [];
+        near.forEach(([_, r, h]) => lines.push([DETC[r][0] + ' alert', h ? 'hit' : 'false alert']));
+        showTip(tip, box, X(i) * r.width / W, lines);
+      };
+      hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+      hit.addEventListener('pointerleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); });
+      box.insertBefore(svg, tip);
+    });
+    return box;
+  }
+  function jumpKeys() {
+    const k = el('div', { class: 'keys' });
+    const add = (draw, t) => { const sw = sv('svg', { width: 24, height: 14 }); draw(sw); k.append(el('span', {}, [sw, txt(t)])); };
+    add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--lma)', 'stroke-width': 2.5, 'stroke-linecap': 'round' })), 'LMA flash rate (2-min mean)');
+    add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--model)', 'stroke-width': 2, 'stroke-linecap': 'round' })), 'Model LMA estimate (nearest GLM object)');
+    add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--glm)', 'stroke-width': 2, 'stroke-dasharray': '1.5 3' })), 'Raw GLM (same object)');
+    add(s => s.append(sv('line', { x1: 1, y1: 7, x2: 23, y2: 7, stroke: 'var(--ink-3)', 'stroke-width': 1.5, 'stroke-dasharray': '3 3' })), 'Rate needed for a 2σ jump');
+    add(s => s.append(sv('circle', { cx: 12, cy: 7, r: 4, fill: 'var(--ink)' })), 'Lasting jump (2σ; rate 6–15 min later ≥ 1.5× before)');
+    add(s => s.append(sv('circle', { cx: 12, cy: 7, r: 3.2, fill: 'var(--surface)', stroke: 'var(--ink-2)', 'stroke-width': 1.5 })), 'Brief 2σ jump');
+    add(s => { s.append(sv('circle', { cx: 12, cy: 7, r: 4, fill: 'var(--ink)' })); s.append(sv('circle', { cx: 12, cy: 7, r: 6.5, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1.5 })); }, 'Also a 3σ, > 25/min jump');
+    add(s => s.append(sv('rect', { x: 2, y: 1, width: 20, height: 12, rx: 2, fill: 'var(--grid)' })), 'First 13 min: no history yet');
+    add(s => s.append(sv('rect', { x: 2, y: 1, width: 20, height: 12, rx: 2, fill: 'var(--drop)', opacity: 0.35 })), 'LMA not usable (outage/dropout)');
+    add(s => { s.append(sv('path', { d: 'M3 12L8 3L13 12Z', fill: 'var(--compare)', stroke: 'var(--compare)', 'stroke-width': 1.5 })); s.append(sv('path', { d: 'M13 12L18 3L23 12Z', fill: 'var(--surface)', stroke: 'var(--compare)', 'stroke-width': 1.5 })); }, 'Alert strip (GLM rule · model rule · classifier, operating points for lasting jumps): filled = caught a lasting jump, hollow = false alert');
+    return k;
+  }
+  let jDef = 'sustained2';
+  const DN = { glm: ['Jump rule on raw GLM', 'var(--glm)', '1.5 3'], pred: ['Jump rule on the model’s LMA rate', 'var(--model)', ''],
+               clf: ['Jump classifier', 'var(--compare)', ''], clf_nopred: ['Classifier without the model rate', 'var(--compare)', '5 3'] };
+  function curveChart(def) {
+    const RS = JD.results, cv = RS.curves.curves[def], ops = RS.operating.filter(r => r.definition === def);
+    const box = el('div', { class: 'fchart' });
+    const k = el('div', { class: 'keys' });
+    Object.entries(DN).forEach(([d, [nm, col, dash]]) => { const sw = sv('svg', { width: 22, height: 8 }); sw.append(sv('line', { x1: 1, y1: 4, x2: 21, y2: 4, stroke: col, 'stroke-width': 2.5, 'stroke-linecap': 'round', ...(dash ? { 'stroke-dasharray': dash } : {}) })); k.append(el('span', {}, [sw, txt(nm)])); });
+    box.append(k);
+    const tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const W = widthOf(box), H = Math.round(Math.min(340, Math.max(240, W * 0.36))), M = { l: 46, r: 14, t: 12, b: 40 };
+      const xmax = 5, ymax = Math.max(0.4, ...Object.values(cv).flat().filter(q => q[0] <= xmax).map(q => q[1]), ...ops.map(o => o.pod_hi)) * 1.05;
+      const X = v => M.l + (W - M.l - M.r) * Math.min(v, xmax) / xmax, Y = v => H - M.b - (H - M.t - M.b) * v / ymax;
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Share of LMA jumps caught vs false alerts per active hour' });
+      niceTicks(0, ymax, 4).forEach(t => { svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(t), y2: Y(t), stroke: 'var(--grid)' })); const tx = sv('text', { x: M.l - 6, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = Math.round(t * 100) + '%'; svg.append(tx); });
+      [0, 1, 2, 3, 4, 5].forEach(t => { const tx = sv('text', { x: X(t), y: H - M.b + 16, 'text-anchor': 'middle' }); tx.textContent = t; svg.append(tx); });
+      const xl = sv('text', { x: (M.l + W - M.r) / 2, y: H - 6, 'text-anchor': 'middle', class: 'lab' }); xl.textContent = 'False alerts per active storm hour'; svg.append(xl);
+      const yl = sv('text', { x: 4, y: M.t + 8, class: 'lab' }); yl.textContent = 'Jumps caught'; svg.append(yl);
+      svg.append(sv('line', { x1: X(1), x2: X(1), y1: M.t, y2: H - M.b, stroke: 'var(--ink-3)', 'stroke-dasharray': '2 3' }));
+      Object.entries(cv).forEach(([d, pts]) => {
+        const [, col, dash] = DN[d]; let dd = `M${X(0)} ${Y(0)}`, last = 0;
+        pts.forEach(([fa, pod]) => { dd += `L${X(fa)} ${Y(last)}L${X(fa)} ${Y(pod)}`; last = pod; });
+        dd += `L${X(xmax)} ${Y(last)}`;
+        svg.append(sv('path', { d: dd, fill: 'none', stroke: col, 'stroke-width': 2, 'stroke-linejoin': 'round', ...(dash ? { 'stroke-dasharray': dash } : {}) }));
+      });
+      ops.forEach(o => { const col = DN[o.detector][1];
+        svg.append(sv('line', { x1: X(o.fa_per_h), x2: X(o.fa_per_h), y1: Y(o.pod_lo), y2: Y(o.pod_hi), stroke: col, 'stroke-width': 1.5 }));
+        svg.append(sv('line', { x1: X(o.fa_lo), x2: X(o.fa_hi), y1: Y(o.pod), y2: Y(o.pod), stroke: col, 'stroke-width': 1.5 }));
+        const c = sv('circle', { cx: X(o.fa_per_h), cy: Y(o.pod), r: 5, fill: col, stroke: 'var(--surface)', 'stroke-width': 1.5 }); svg.append(c);
+        const hit = sv('circle', { cx: X(o.fa_per_h), cy: Y(o.pod), r: 11, fill: 'transparent' });
+        hit.addEventListener('pointermove', e => showTip(tip, box, e.clientX - box.getBoundingClientRect().left, [DN[o.detector][0] + ' · operating point',
+          ['Jumps caught', `${Math.round(o.pod * 100)}% [${Math.round(o.pod_lo * 100)}–${Math.round(o.pod_hi * 100)}]`], ['False alerts / active h', `${f(o.fa_per_h, 2)} [${f(o.fa_lo, 2)}–${f(o.fa_hi, 2)}]`],
+          ['Alerts that were false', Math.round(o.far * 100) + '%'], ['Hits / jumps', `${o.hits} / ${o.truth}`]]));
+        hit.addEventListener('pointerleave', () => tip.hidden = true); svg.append(hit); });
+      svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: H - M.b, y2: H - M.b, stroke: 'var(--rule)' }));
+      box.insertBefore(svg, tip);
+    });
+    return box;
+  }
+  const byd2 = (d, det) => JD.results.operating.find(r => r.definition === d && r.detector === det) || {};
+  function jumpResults() {
+    const RS = JD.results, ops = RS.operating.filter(r => r.definition === jDef), dg = RS.diag;
+    const byd = Object.fromEntries(ops.map(o => [o.detector, o]));
+    const c = byd.clf, pc = v => Math.round(v * 100) + '%';
+    const DLAB = { sustained2: 'lasting jumps', schultz2: 'all 2σ jumps', chronis3: '3σ jumps', sustained3: 'lasting 3σ jumps' };
+    const s = section('jres', `At one false alert per hour the classifier catches ${pc(c.pod)} of ${DLAB[jDef]}, the GLM rule ${pc(byd.glm.pod)}, the rule on the model's rate ${pc(byd.pred.pod)}`,
+      `Each detector watches every 6-km GLM storm object of the final model and raises an alert when it thinks the LMA cell there is jumping. An alert counts as a hit when an LMA jump happens within <b>15 km and ±2 min</b>. The curves sweep each detector's setting over all storms (σ multiple and minimum rate for the two jump rules, probability threshold for the classifier). Dots are <b>operating points chosen on training storms only</b> (nested 5-fold storm cross-validation, at most 1 false alert per active storm hour on the training storms), with 95% storm-bootstrap intervals. Active storm hours: ${f(RS.curves.active_hours, 0)}.`);
+    const ctl = el('div', { class: 'jctl' }), sel = el('select', { id: 'jdef' });
+    [['sustained2', 'Truth: lasting 2σ jumps'], ['schultz2', 'Truth: all 2σ jumps (Schultz)'], ['chronis3', 'Truth: 3σ, > 25/min jumps (Chronis)'], ['sustained3', 'Truth: lasting 3σ jumps']].forEach(([v, t]) => { const o = el('option', { value: v }, t); if (v === jDef) o.selected = true; sel.append(o); });
+    sel.addEventListener('change', () => { jDef = sel.value; renderJumps(); });
+    ctl.append(el('div', { class: 'ctl' }, [el('label', { for: 'jdef' }, 'Reference jumps'), sel]));
+    s.append(ctl, curveChart(jDef));
+    s.append(table([
+      { label: 'Detector', get: r => DN[r.detector][0] },
+      { label: 'Jumps caught', get: r => `${pc(r.pod)} [${pc(r.pod_lo)}–${pc(r.pod_hi)}]` },
+      { label: 'False alerts / h', get: r => f(r.fa_per_h, 2) },
+      { label: 'False share', get: r => pc(r.far) },
+      { label: 'CSI', get: r => f(r.csi, 2) },
+      { label: 'vs GLM rule', get: r => r.dpod_vs_glm == null ? '–' : `${sgn(r.dpod_vs_glm * 100, 0)} pts (${Math.round(r.dpod_vs_glm_pbetter * 100)}% better)` },
+    ], ['glm', 'pred', 'clf', 'clf_nopred'].map(d => byd[d]).filter(Boolean), { hl: r => r.detector === 'clf' }));
+    const t = dg.tolerance, su = dg.sustained, rg = dg.regional;
+    const ul = el('ul', { class: 'take' });
+    [`<b>The model's LMA rate does not help a jump rule.</b> The rule on the estimated LMA rate is no better than on raw GLM (all 2σ jumps: ${pc(byd2('schultz2', 'pred').pod)} vs ${pc(byd2('schultz2', 'glm').pod)}); the estimator follows GLM's minute-to-minute changes and adds level, not timing.`,
+     `<b>On all 2σ jumps the classifier helps only a little.</b> ${sgn((byd2('schultz2', 'clf').dpod_vs_glm || 0) * 100, 0)} points over the GLM rule (${Math.round((byd2('schultz2', 'clf').dpod_vs_glm_pbetter || 0) * 100)}% of storm resamples better); half of those jumps are brief bursts no detector sees.`,
+     `<b>Timing is the main loss.</b> With ±5 min the same alerts catch ${pc(t.glm[1][2])} (GLM rule) / ${pc(t.clf[1][2])} (classifier), with ±10 min and 20 km ${pc(t.glm[2][2])} / ${pc(t.clf[2][2])}: at cell scale GLM's surges are often a few minutes off the LMA jump.`,
+     `<b>Half the 2σ jumps are brief.</b> Only ${pc(dg.sustained_share)} are followed by a lasting rise (cell rate 6–15 min later at least 1.5× the rate before). Sustained jumps are caught 2–3× more often: GLM rule ${pc(su.glm[0])} vs ${pc(su.glm[1])}, classifier ${pc(su.clf[0])} vs ${pc(su.clf[1])}.`,
+     `<b>The whole region is easier.</b> With regional jumps (whole 100 km, ${rg.glm_schultz2[0]} at 2σ) the best GLM rule catches ${pc(rg.glm_schultz2[1])} at ≤ 1 false alert/h and ${pc(rg.glm_schultz2[2])} at ≤ 2; the model rate again the same (${pc(rg.pred_schultz2[1])} / ${pc(rg.pred_schultz2[2])}).`,
+     `85% of LMA jumps have a GLM object with 13 min of history within 15 km, so the misses are not for lack of a GLM storm to watch.`
+    ].forEach(h => { const li = el('li'); li.append(html(h)); ul.append(li); });
+    s.append(el('h3', {}, 'What the numbers say (all 2σ jumps, ±2 min)'), ul);
+    // variants: matching window and early warning, at the training-fold operating points (<= 1 false alert / h)
+    const V = [['±2 min, 15 km', RS.operating], ['±5 min, 15 km', RS.variants.tol5], ['Warning: up to 10 min before (or 2 after), 20 km', RS.variants.lead10]];
+    const vrows = [];
+    ['sustained2', 'schultz2', 'sustained3', 'chronis3'].forEach(d => V.forEach(([w, rows]) => { const b = Object.fromEntries(rows.filter(r => r.definition === d).map(r => [r.detector, r])); if (b.clf) vrows.push({ d, w, b }); }));
+    const cell = (r) => r ? `${pc(r.pod)} · ${f(r.fa_per_h, 2)}/h` : '–';
+    s.append(el('h3', {}, 'Lasting jumps, a wider window and early warning'));
+    s.append(table([
+      { label: 'Truth · window', get: r => `${DLAB[r.d]} · ${r.w}` },
+      { label: 'GLM rule', get: r => cell(r.b.glm) }, { label: 'Model-rate rule', get: r => cell(r.b.pred) }, { label: 'Classifier', get: r => cell(r.b.clf) },
+      { label: 'Classifier vs GLM', get: r => `${sgn(r.b.clf.dpod_vs_glm * 100, 0)} pts (${Math.round(r.b.clf.dpod_vs_glm_pbetter * 100)}%)` },
+    ], vrows, { hl: r => r.d === 'sustained2' && r.w.startsWith('±2') }));
+    const L = RS.lead, ul2 = el('ul', { class: 'take' });
+    [`<b>Lasting jumps are where the classifier earns its keep:</b> ${pc(byd2('sustained2', 'clf').pod)} vs ${pc(byd2('sustained2', 'glm').pod)} for the GLM rule (${sgn(byd2('sustained2', 'clf').dpod_vs_glm * 100, 0)} points, better in ${Math.round(byd2('sustained2', 'clf').dpod_vs_glm_pbetter * 100)}% of storm resamples) and ${pc(byd2('sustained2', 'pred').pod)} for the model-rate rule. Here the model's rate helps as an input: without it the classifier catches ${pc(byd2('sustained2', 'clf_nopred').pod)}.`,
+     `<b>A ±5 min window lifts everything</b> to about a quarter of all jumps and 27–31% of lasting ones, and the detectors move closer together: the timing offset hurts the simple rules more than the classifier.`,
+     `<b>No real early warning.</b> Trained to flag a jump in the next 10 min, the classifier is no better than the rules. Jumps warned at least 5 min ahead: ${pc(L.clf_sustained2.pod_ahead5)} of lasting jumps (classifier), ${pc(L.pred_sustained2.pod_ahead5)} (model rule), ${pc(L.glm_sustained2.pod_ahead5)} (GLM rule); most hits come within 4 min of the jump.`
+    ].forEach(h => { const li = el('li'); li.append(html(h)); ul2.append(li); });
+    s.append(ul2);
+    // why detection is low: the same rule on ever weaker views of the storm (all storms, best setting, <= 1 false alert / h)
+    const W = RS.why, w2 = W.schultz2, w5 = W.sustained2, rp = W.response, fa = W.false_alerts;
+    s.append(el('h3', {}, 'Why so few jumps are caught: where detection is lost'));
+    s.append(table([
+      { label: 'Jump rule run on', get: r => r[0] },
+      { label: 'All 2σ · ±2 min', get: r => pc(r[1]) }, { label: 'All 2σ · ±5 min', get: r => pc(r[2]) },
+      { label: 'Lasting · ±2 min', get: r => pc(r[3]) },
+    ], [
+      ['LMA flashes, tracked like the GLM objects (10 min, 6 km)', w2.self_agreement_lma6km_pm2[0], w2.self_agreement_lma6km_pm5, w5.self_agreement_lma6km_pm2[0]],
+      ['True LMA rate of each GLM object (a perfect estimator)', w2.lma_obj[0], w2.lma_obj_pm5[0], w5.lma_obj[0]],
+      ['Raw GLM of each object', w2.glm[0], w2.glm_pm5[0], w5.glm[0]],
+      ["The model's LMA rate of each object", w2.pred[0], w2.pred_pm5[0], w5.pred[0]],
+    ], { hl: r => r[0].startsWith('True') }));
+    const ul3 = el('ul', { class: 'take' });
+    [`<b>The reference itself is fragile.</b> The same LMA rule on the same flashes, only tracked with the GLM objects' window and link, finds just ${pc(w2.self_agreement_lma6km_pm2[0])} of the reference jumps (${pc(w2.self_agreement_lma6km_pm5)} at ±5 min). A cell jump depends on how flashes are grouped into cells, so no detector can agree with it much more than about 60%.`,
+     `<b>Watching GLM objects caps it at about 30%.</b> Even the objects' true LMA rate, a perfect flash-rate estimator, catches only ${pc(w2.lma_obj[0])} at ≤ 1 false alert/h. At the jump the object's LMA rate rises 1.5× in only ${pc(rp.obj_lma_rises_1p5)} of cases: an object often holds more than the jumping cell, which dilutes the jump.`,
+     `<b>GLM sees too little of the surge.</b> At the jump GLM counts ${f(rp.glm_post_median, 1)} flashes/min against ${f(rp.lma_post_median, 0)} for LMA (a median ${pc(rp.glm_per_lma_at_jump_median)}), and rises 1.5× at only ${pc(rp.glm_rises_1p5)} of jumps. The model follows GLM's timing (rises at ${pc(rp.pred_rises_1p5)}), so it adds level, not timing: from ${pc(w2.lma_obj[0])} to ${pc(w2.glm[0])}–${pc(w2.pred[0])}.`,
+     `<b>Most "false" alerts are real surges.</b> At ${pc(fa.lma_z_ge1)} of the GLM rule's false alerts the object's true LMA rate is rising (at least 1σ), with a median of ${f(fa.lma_r2_median, 0)} flashes/min; they miss the 2σ threshold or the ±2 min window, not the storm.`,
+     `<b>The stricter 3σ truth does not change the picture:</b> on lasting 3σ jumps (${JD.summary.sustained3}) the detectors catch ${pc(byd2('sustained3', 'glm').pod)} (GLM rule), ${pc(byd2('sustained3', 'pred').pod)} (model rule) and ${pc(byd2('sustained3', 'clf').pod)} (classifier) at ±2 min, with no clear winner.`
+    ].forEach(h => { const li = el('li'); li.append(html(h)); ul3.append(li); });
+    s.append(ul3);
+    return s;
+  }
+  function renderJumps() {
+    const root = $('#jmp'); root.innerHTML = '';
+    const S = JD.summary;
+    if (JD.results) root.append(jumpResults());
+    const intro = section('jintro', 'Reference lightning jumps from the LMA',
+      `The <b>truth</b> every detector will be scored against, built from LMA flashes alone (no GLM). LMA flashes are tracked as storm cells (flashes of the last 5 min linked within 4 km, the same causal tracking as the model's 6-km GLM objects). In each cell the <b>Schultz et al. (2009) 2σ rule</b> runs every minute: a jump is when the 2-min mean flash rate is at least 10/min and its change over 2 min exceeds twice the spread of the previous five changes (10 min). Candidates within 6 min are one jump; jumps right after two cells merge are dropped. A jump is <b>lasting</b> when the cell's rate 6–15 min later is at least 1.5× its rate over the 10 min before (${f(S.sustained2, 0)} of the 2σ jumps); brief ones are drawn hollow. The stricter <b>3σ, &gt; 25/min</b> rule (Chronis et al. 2015, used by Lang et al. 2023) is marked too. Found: <b>${f(S.schultz2, 0)}</b> cell jumps at 2σ and <b>${f(S.chronis3, 0)}</b> at 3σ in ${S.groups} storm groups; the same rule on the whole 100-km region gives ${f(S.region_schultz2, 0)} and ${f(S.region_chronis3, 0)}. Below: every cell that reached 10 flashes/min for at least 15 min (${S.cells_shown}), with the model's estimate and raw GLM of the nearest GLM object and, under each chart, the alerts of the three detectors at their operating points. Times are Córdoba local time. Built ${JD.built}.`);
+    const ctl = el('div', { class: 'jctl' });
+    const cb = el('input', { type: 'checkbox', id: 'jonly' }); cb.checked = jOnly;
+    cb.addEventListener('change', () => { jOnly = cb.checked; renderJumps(); });
+    ctl.append(el('label', { class: 'check', for: 'jonly' }, [cb, txt(' Only cells with at least one jump')]));
+    intro.append(jumpKeys(), ctl);
+    root.append(intro);
+    JD.days.forEach(D => {
+      const cells = D.cells.filter(c => !jOnly || c.j2.length);
+      if (!cells.length) return;
+      const t0 = new Date(D.t0).getTime(), n2 = D.cells.reduce((a, c) => a + c.j2.length, 0), n3 = D.cells.reduce((a, c) => a + c.j3.length, 0);
+      const s = el('section', { class: 'f' });
+      s.append(el('h2', {}, `${dl(new Date(t0))} · ${hm(new Date(t0))}–${hm(new Date(t0 + (D.reg.length - 1) * 60000))} local`));
+      const st = el('div', { class: 'stats' });
+      const chip = (l, v) => { const c = el('span', { class: 'chip' }); c.append(txt(l + ' '), el('b', {}, v)); st.append(c); };
+      chip('Cell jumps 2σ', f(n2, 0)); chip('3σ', f(n3, 0)); chip('Cells', f(D.cells.length, 0)); chip('Regional jumps 2σ', f(D.rj2.length, 0)); chip('3σ', f(D.rj3.length, 0));
+      s.append(st, el('h3', {}, 'Whole region (100 km)'), jumpChart(D.reg, t0, D.rj2, D.rj3, { height: 190, label: 'Regional LMA flash rate and jumps' }));
+      s.append(el('h3', {}, `Cells${jOnly ? ' with a jump' : ''}`));
+      const g = el('div', { class: 'jgrid' });
+      cells.forEach(c => {
+        const box = el('div', { class: 'jcell' }), h = el('div', { class: 'jh' }), ct0 = t0 + c.o * 60000;
+        h.append(el('span', {}, [txt('Cell '), el('b', {}, String(c.id))]), el('span', {}, `${hm(new Date(ct0))}–${hm(new Date(ct0 + (c.n.length - 1) * 60000))}`),
+          el('span', {}, `${f(c.dist, 0)} km out`), el('span', {}, [el('b', {}, String(c.j2.length)), txt(` jump${c.j2.length === 1 ? '' : 's'}`), ...(c.j3.length ? [txt(' ('), el('b', {}, String(c.j3.length)), txt(' at 3σ)')] : [])]));
+        if (c.st) h.append(el('span', { class: 'stc', title: 'The number of LMA stations listed changed in the 13 min before a jump' }, 'station change'));
+        box.append(h, jumpChart(c.n, ct0, c.j2, c.j3, { height: 140, label: `Cell ${c.id} LMA flash rate and jumps`, g: c.g, p: c.p, al: c.al, jd: c.jd, jl: c.jl }));
+        g.append(box);
+      });
+      s.append(g);
+      root.append(s);
+    });
+  }
+
+  // ---------- routing between the three views
+  function route() {
+    const v = location.hash === '#findings' ? 'findings' : location.hash === '#recent' ? 'recent' : location.hash === '#jumps' ? 'jumps' : 'storms';
+    ['storms', 'findings', 'recent', 'jumps'].forEach(k => { $('#view-' + k).hidden = k !== v; if (k === v) $('#tab-' + k).setAttribute('aria-current', 'page'); else $('#tab-' + k).removeAttribute('aria-current'); });
+    const fnd = v === 'findings';
+    if (fnd && !F) fetch('findings.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(d => { F = d; render(); rendered = true; })
+      .catch(e => { $('#fnd').textContent = 'Could not load findings.json (' + e.message + '). Rebuild it with models/findings/build_findings.py and republish.'; });
+    else if (fnd && F && !rendered) { render(); rendered = true; }
+    if (v === 'recent') {
+      if (!RC) fetch('recent.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => { RC = d; renderRecent(); })
+        .catch(e => { $('#rec').textContent = 'Could not load recent.json (' + e.message + ').'; });
+      else renderRecent();
+    }
+    if (v === 'jumps') {
+      if (!JD) fetch('jumps.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => { JD = d; renderJumps(); })
+        .catch(e => { $('#jmp').textContent = 'Could not load jumps.json (' + e.message + ').'; });
+      else renderJumps();
+    }
+    if (v === 'storms') window.dispatchEvent(new Event('resize'));
+  }
+  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (F && location.hash === '#findings') render(); if (RC && location.hash === '#recent') renderRecent(); if (JD && location.hash === '#jumps') renderJumps(); }, 200); });
+  window.addEventListener('hashchange', route); route();
+})();
+</script>

@@ -1,0 +1,47 @@
+RADAR DOWNLOAD - HOW TO  (RMA1 radar for the supplemental RELAMPAGO model)
+=========================================================================
+
+The script rma1_reduce.py runs on YOUR computer. It downloads each hourly radar file
+(~660 MB) from your EOL order links, keeps only the part the model uses, and writes a
+small file (~3-10 MB) that you upload to the cluster. You only upload ~2 GB instead of ~210 GB.
+
+ONE-TIME SETUP
+1. In the JupyterHub file browser open the folder  radar_for_your_computer  and download
+   these 3 files (right-click -> Download) into ONE new folder on your computer,
+   e.g. Documents/radar:
+       rma1_reduce.py     orders.txt     HOW_TO.txt
+2. You need Python 3 on your computer. Open a terminal there
+   (Windows: "Anaconda Prompt" or PowerShell; Mac/Linux: Terminal) and run once:
+       pip install numpy netCDF4
+
+ORDERING (on the EOL website, as you did for Jan 8)
+3. orders.txt has 35 orders. Type each one into the EOL order form
+   (Begin Date, Begin Time, End Date, End Time). You don't have to wait for each
+   e-mail: submit them one after another and tick them off in orders.txt.
+
+DOWNLOADING + SHRINKING (automatic)
+4. In your radar folder create a text file called  links.txt
+   (or run the script once and it creates an empty one for you).
+5. Every time an EOL e-mail arrives, copy its download link into links.txt.
+   You can paste the whole e-mail; the script finds the links itself. One file holds all links.
+6. In the terminal, go to the folder and run the script:
+       cd Documents/radar          (your folder)
+       python rma1_reduce.py
+   It downloads, shrinks and deletes each big file, and puts the small files in the
+   sub-folder  small/ . Run it again whenever you add links: finished hours are skipped,
+   and an interrupted run continues where it stopped.
+   Your computer needs ~1 GB of free space at a time (the big files are deleted one by one).
+
+UPLOADING
+7. In the JupyterHub file browser go to  rma1/small/  (it already exists) and upload the
+   files from your small/ folder. You can select many files at once in the upload dialog.
+8. Tell Claude when a batch is uploaded; the cluster processes them automatically.
+
+IF SOMETHING GOES WRONG
+- "0 hourly files" for a link: the e-mail link probably points to a web page instead of the
+  file list. Download the big files with your browser instead, then shrink everything in
+  your Downloads folder with:
+       python rma1_reduce.py  C:\Users\<you>\Downloads      (or ~/Downloads on Mac/Linux)
+  The small files still go to small/ .
+- Links expire after some days on EOL; if one fails, re-submit that order.
+- Anything else: tell Claude the message the script printed.

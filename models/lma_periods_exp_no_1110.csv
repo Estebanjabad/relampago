@@ -1,0 +1,38 @@
+status,start,end,glm_flashes,lma_flashes,reason
+suspect,2018-11-11 01:00:00+00:00,2018-11-11 01:10:00+00:00,238,46,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 01:10:00+00:00,2018-11-11 01:20:00+00:00,346,37,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 01:20:00+00:00,2018-11-11 01:30:00+00:00,443,43,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 01:30:00+00:00,2018-11-11 01:40:00+00:00,435,93,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 01:40:00+00:00,2018-11-11 01:50:00+00:00,466,130,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 01:50:00+00:00,2018-11-11 02:00:00+00:00,427,90,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 02:00:00+00:00,2018-11-11 02:10:00+00:00,260,62,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 09:30:00+00:00,2018-11-11 09:40:00+00:00,60,8,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 09:40:00+00:00,2018-11-11 09:50:00+00:00,87,1,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 09:50:00+00:00,2018-11-11 10:00:00+00:00,67,7,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 10:00:00+00:00,2018-11-11 10:10:00+00:00,176,21,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 10:10:00+00:00,2018-11-11 10:20:00+00:00,97,20,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 20:20:00+00:00,2018-11-11 20:30:00+00:00,112,31,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-11 22:00:00+00:00,2018-11-11 22:10:00+00:00,94,22,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-13 22:10:00+00:00,2018-11-13 22:20:00+00:00,33,2,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 21:40:00+00:00,2018-11-29 21:50:00+00:00,76,13,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 21:50:00+00:00,2018-11-29 22:00:00+00:00,185,19,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 22:00:00+00:00,2018-11-29 22:10:00+00:00,212,6,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 22:10:00+00:00,2018-11-29 22:20:00+00:00,286,9,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 22:20:00+00:00,2018-11-29 22:30:00+00:00,360,6,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 22:30:00+00:00,2018-11-29 22:40:00+00:00,156,9,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 22:40:00+00:00,2018-11-29 22:50:00+00:00,100,4,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 22:50:00+00:00,2018-11-29 23:00:00+00:00,95,15,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 23:00:00+00:00,2018-11-29 23:10:00+00:00,118,11,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 23:10:00+00:00,2018-11-29 23:20:00+00:00,199,15,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 23:20:00+00:00,2018-11-29 23:30:00+00:00,146,29,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 23:30:00+00:00,2018-11-29 23:40:00+00:00,96,20,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 23:40:00+00:00,2018-11-29 23:50:00+00:00,170,18,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-11-29 23:50:00+00:00,2018-11-30 00:00:00+00:00,129,11,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+unreliable,2018-12-05 01:28:24.195656203+00:00,2018-12-05 01:58:44.354621621+00:00,36,0,LMA silent > 10 min while GLM active
+suspect,2018-12-05 20:50:00+00:00,2018-12-05 21:00:00+00:00,136,37,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-12-05 21:00:00+00:00,2018-12-05 21:10:00+00:00,121,24,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-12-05 21:10:00+00:00,2018-12-05 21:20:00+00:00,135,38,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+suspect,2018-12-05 21:20:00+00:00,2018-12-05 21:30:00+00:00,91,15,LMA/GLM < 0.3 in a 10-min bin with GLM >= 30
+unreliable,2018-12-14 01:05:03.384424523+00:00,2018-12-14 01:33:39.047662726+00:00,35,0,LMA silent > 10 min while GLM active
+unreliable,2018-11-29 15:00:00+00:00,2018-11-30 15:00:00+00:00,2880,233,manual 2026-11-23: LMA/GLM ~0.08 for the whole storm (LMA largely not detecting); whole convective day excluded
+unreliable,2018-11-10 15:00:00+00:00,2018-11-12 15:00:00+00:00,44532,77057,EXPERIMENT ONLY: storm group 2018-11-10 (LMA/GLM 1.7) left out to test its effect
