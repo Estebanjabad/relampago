@@ -74,6 +74,10 @@ class Store:
         self.dirty = set()
 
     def prune(self, keep_from):
+        for p in self.C.RAW_ABI.glob('*.npz'):                  # ABI scans: the last 2 h are enough (20-min max age)
+            st = self.pd.to_datetime(p.name[:13], format='%Y%j%H%M%S', utc=True, errors='coerce')
+            if st is not self.pd.NaT and st < keep_from + self.pd.Timedelta(hours=24):
+                p.unlink(missing_ok=True)
         cut = keep_from.floor('h')
         for tag in list(self.h):
             if self.pd.to_datetime(tag, format='%Y%m%d%H', utc=True) < cut:
@@ -301,6 +305,7 @@ def main():
     ap.add_argument('--abi-timing', choices=['batch', 'live'], default='live'); ap.add_argument('--abi-latency', type=float, default=600)
     ap.add_argument('--warmup-h', type=float, default=3, help='archive: hours replayed before --start (not reported)')
     ap.add_argument('--minutes', type=int, default=0, help='aws: stop after this many minutes (0 = run forever)')
+    ap.add_argument('--warmup-live-h', type=int, default=3, help='aws: hours of GLM files read at start (storm history)')
     a = ap.parse_args()
     work = Path(a.work).expanduser()
     if work.exists():
@@ -325,23 +330,34 @@ def main():
     else:
         S = AWSSource(E.C, pd, E.G, E.A)
         now = pd.Timestamp.now(tz='UTC')
-        print('warming up: last 2 h of GLM files...', flush=True)
-        for h in (now.floor('h') - pd.Timedelta(hours=2), now.floor('h') - pd.Timedelta(hours=1)):
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))   # stop -> save and exit
+        print(f'warming up: last {a.warmup_live_h} h of GLM files...', flush=True)
+        for h in [now.floor('h') - pd.Timedelta(hours=k) for k in range(a.warmup_live_h, 0, -1)]:
             keys = E.G.list_keys(f'GLM-L2-LCFA/{h:%Y}/{h:%j}/{h:%H}/', E.C.aws(h))
             for info, fl, gr, ev in S.pool.map(lambda k: E.G._process_file(k, E.C.aws(h)), keys):
                 E.store.add(info, fl, gr, ev)
             S.seen |= set(keys)
         m = (pd.Timestamp.now(tz='UTC') - pd.Timedelta(minutes=1) - GRACE).floor('min')
         done = 0
-        while not a.minutes or done < a.minutes:
-            now = pd.Timestamp.now(tz='UTC')
-            S.poll(now, E.store)
-            while now >= m + pd.Timedelta(minutes=1) + GRACE:
-                E.step(m); m += pd.Timedelta(minutes=1); done += 1
-                if m.minute == 0:
-                    E.store.prune(m - pd.Timedelta(hours=26)); E.save()
-            time.sleep(max(1.0, 20 - (pd.Timestamp.now(tz='UTC') - now).total_seconds()))
-        E.save()
+        print(f'running: scoring every minute from {m:%H:%M} UTC' + (f', stopping after {a.minutes} min' if a.minutes else ''), flush=True)
+        try:
+            while not a.minutes or done < a.minutes:
+                now = pd.Timestamp.now(tz='UTC')
+                try:
+                    S.poll(now, E.store)
+                    while now >= m + pd.Timedelta(minutes=1) + GRACE:
+                        E.step(m); m += pd.Timedelta(minutes=1); done += 1
+                        if m.minute == 0:
+                            E.store.prune(m - pd.Timedelta(hours=26)); E.save()
+                except Exception as e:                           # keep running through a bad file or network error
+                    print(f'  error at {m:%H:%M}: {e!r}'[:300], flush=True)
+                    m += pd.Timedelta(minutes=1) if now >= m + pd.Timedelta(minutes=3) else pd.Timedelta(0)
+                time.sleep(max(1.0, 20 - (pd.Timestamp.now(tz='UTC') - now).total_seconds()))
+        except KeyboardInterrupt:
+            print('stopped', flush=True)
+        finally:
+            E.save()
 
 
 if __name__ == '__main__':
