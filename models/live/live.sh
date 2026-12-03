@@ -21,7 +21,7 @@ case "$1" in
     setsid nohup python -E -P -W ignore "$HERE/live_surge.py" aws --work "$WORK" --out "$OUT" --minutes "$MIN" \
       > "$LOG" 2>&1 < /dev/null &
     echo $! > "$PIDF"
-    echo "started (pid $!)$( [ "$H" -gt 0 ] && echo ", stops by itself after $H h" ). Warm-up takes 1-3 min; then: bash $0 status"
+    echo "started (pid $!)$( [ "$H" -gt 0 ] && echo ", stops by itself after $H h" ). Warm-up takes ~5 min; then: bash $0 status"
     ;;
   stop)
     if running; then kill "$(cat "$PIDF")"; sleep 3; running && kill -9 "$(cat "$PIDF")"; rm -f "$PIDF"; echo "stopped"
