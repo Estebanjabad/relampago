@@ -4,6 +4,7 @@
 #   bash ~/models/live/live.sh stop
 #   bash ~/models/live/live.sh status          running?, latest minute, storms and their surge probabilities, alerts
 #   bash ~/models/live/live.sh log             follow the log (Ctrl-C to leave)
+#   bash ~/models/live/live.sh view            build the storm viewer's Live tab data (storm_viewer/site/live.json) from this run
 # Output: ~/live_out/latest.json (latest minute), minutes.parquet (every scored storm-minute), live.log.
 OUT=~/live_out; WORK=~/live_work; PIDF=$OUT/live.pid; LOG=$OUT/live.log
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -49,5 +50,6 @@ EOF
     [ -f "$LOG" ] && { echo "--- log"; tail -n 3 "$LOG"; }
     ;;
   log) tail -f "$LOG" ;;
-  *) sed -n 2,7p "$0" ;;
+  view) cd "$HOME" && python -E -P -W ignore "$HERE/build_live_view.py" --out "$OUT" --work "$WORK" --label "Live run" ;;
+  *) sed -n 2,8p "$0" ;;
 esac

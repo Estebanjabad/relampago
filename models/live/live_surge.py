@@ -348,8 +348,10 @@ def main():
                     S.poll(now, E.store)
                     while now >= m + pd.Timedelta(minutes=1) + GRACE:
                         E.step(m); m += pd.Timedelta(minutes=1); done += 1
+                        if m.minute % 5 == 0:                    # minutes.parquet every 5 min (the viewer's Live tab reads it)
+                            E.save()
                         if m.minute == 0:
-                            E.store.prune(m - pd.Timedelta(hours=26)); E.save()
+                            E.store.prune(m - pd.Timedelta(hours=26))
                 except Exception as e:                           # keep running through a bad file or network error
                     print(f'  error at {m:%H:%M}: {e!r}'[:300], flush=True)
                     m += pd.Timedelta(minutes=1) if now >= m + pd.Timedelta(minutes=3) else pd.Timedelta(0)
