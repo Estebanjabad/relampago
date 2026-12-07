@@ -10,7 +10,6 @@ Run: python -E -P models/live/r2.py test | page
 import os
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 CONF = Path(os.environ.get('RELAMPAGO_R2_CONF', '~/.config/relampago')).expanduser()
@@ -69,12 +68,13 @@ def main():
             sys.exit(f'{e}\nCheck the account ID, the bucket name and the API token (Object Read & Write on this bucket); '
                      f're-enter them with: bash ~/models/live/live.sh setup-r2')
         url = public_url() + 'connection-test.txt'
-        try:
-            with urllib.request.urlopen(url, timeout=20) as r:
-                print('public read ok:', url, r.status)
-        except Exception as e:
-            print(f'upload worked but the public address did not answer ({e}). Check that the bucket\'s r2.dev public '
-                  f'access is on and that R2_PUBLIC_URL is its address: {url}')
+        # read back with curl: Cloudflare answers 403 to Python's default client, not to browsers or curl
+        r = subprocess.run(['curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '20', url], capture_output=True, text=True)
+        if r.stdout.strip() == '200':
+            print('public read ok:', url)
+        else:
+            print(f'upload worked but the public address answered {r.stdout.strip() or r.stderr.strip()[:200]}. Check that the '
+                  f'bucket\'s r2.dev public access is on and that R2_PUBLIC_URL is its address: {url}')
     else:
         sys.exit(__doc__)
 
