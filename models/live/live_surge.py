@@ -217,6 +217,7 @@ class Engine:
         except ValueError:                                       # no GLM flash near the network in the kept hours
             self.write(m, None, 0, time.time() - t_0); return None
         glm = glm[glm.time < m + pd.Timedelta(minutes=1)].reset_index(drop=True)     # nothing after the minute
+        self.flashes = glm                                       # for the live page (Publisher)
         start = self.window_start(glm, m) if len(glm) else None
         if start is None:
             self.write(m, None, 0, time.time() - t_0); return None
@@ -296,6 +297,63 @@ class Engine:
             self.pd.concat(self.rows, ignore_index=True).to_parquet(self.out / 'minutes.parquet', index=False)
 
 
+# ------------------------------------------------------------------------------------------------ publishing
+class Publisher:
+    """Every scored minute: live.json for the live page (build_live_view.build) -> Cloudflare R2 (r2.py).
+    Runs in a background thread; a minute is skipped while the previous upload is still going, so scoring never waits."""
+    def __init__(self, E, hours=6, label='Live run'):
+        import concurrent.futures as cf
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import build_live_view as BLV
+        import r2
+        self.E, self.BLV, self.r2, self.hours, self.label = E, BLV, r2, hours, label
+        self.pool, self.busy, self.start, self.ok, self.last_err, self.announced = cf.ThreadPoolExecutor(1), None, None, 0, None, False
+        if r2.settings() is None:
+            raise SystemExit('--publish: Cloudflare R2 is not set up. Run: bash ~/models/live/live.sh setup-r2')
+        r2.put_page()
+        print(f'publishing to {r2.public_url()}', flush=True)
+
+    def _push(self, L, t0, t1, running):
+        doc = self.BLV.build(L, t0, t1, label=self.label, hours=self.hours, running=running, flashes=getattr(self.E, 'flashes', None))
+        self.r2.put('live.json', json.dumps(doc, separators=(',', ':')).encode(), 'application/json')
+        self.ok += 1
+
+    def _check(self):                                    # main thread (the runner hides pipeline prints, other threads' too)
+        if self.ok and not self.announced:
+            print(f'  page updated (first upload); it now updates every minute', flush=True); self.announced = True
+        if self.busy is not None and self.busy.done() and self.busy.exception() is not None:   # noqa: E501
+            e = repr(self.busy.exception())[:300]
+            if e != self.last_err:                       # report each new kind of failure once
+                print(f'  publishing failed: {e}', flush=True); self.last_err = e
+        elif self.busy is not None and self.busy.done():
+            self.last_err = None
+
+    def minute(self, m):
+        """m: the minute just scored"""
+        if self.start is None:
+            self.start = m
+        self._check()
+        if self.busy is not None and not self.busy.done():
+            return
+        L = self.E.pd.concat(self.E.rows, ignore_index=True) if self.E.rows else None
+        self.busy = self.pool.submit(self._push, L, self.start.value, m.value, True)
+
+    def final(self, m):
+        """last upload, marked as stopped"""
+        if self.start is None:
+            return
+        if self.busy is not None:
+            try:
+                self.busy.result(timeout=120)
+            except Exception:
+                pass
+        try:
+            L = self.E.pd.concat(self.E.rows, ignore_index=True) if self.E.rows else None
+            self._push(L, self.start.value, m.value, False); print('  page marked as stopped', flush=True)
+        except Exception as e:
+            print(f'  final publish failed: {e!r}'[:300], flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('source', choices=['aws', 'archive'])
@@ -306,6 +364,8 @@ def main():
     ap.add_argument('--warmup-h', type=float, default=3, help='archive: hours replayed before --start (not reported)')
     ap.add_argument('--minutes', type=int, default=0, help='aws: stop after this many minutes (0 = run forever)')
     ap.add_argument('--warmup-live-h', type=int, default=3, help='aws: hours of GLM files read at start (storm history)')
+    ap.add_argument('--publish', action='store_true', help='upload the live page and its data to Cloudflare R2 every minute (r2.py)')
+    ap.add_argument('--publish-hours', type=float, default=6, help='hours of the run shown on the live page')
     a = ap.parse_args()
     work = Path(a.work).expanduser()
     if work.exists():
@@ -313,6 +373,7 @@ def main():
     setup(work)
     E = Engine(a.model, Path(a.out).expanduser())
     np, pd = E.np, E.pd
+    P = Publisher(E, a.publish_hours) if a.publish else None
     GRACE = pd.Timedelta(seconds=40)                                     # GLM files of minute m are in by m + 1 min + ~30 s
     if a.source == 'archive':
         t0, t1 = pd.Timestamp(a.start, tz='UTC'), pd.Timestamp(a.end, tz='UTC')
@@ -323,21 +384,31 @@ def main():
             now += pd.Timedelta(seconds=20)
             S.poll(now, E.store)
             while m < t1 and now >= m + pd.Timedelta(minutes=1) + GRACE:
-                E.step(m); m += pd.Timedelta(minutes=1)
+                E.step(m)
+                if P:
+                    P.minute(m)
+                m += pd.Timedelta(minutes=1)
                 if m.minute == 0:
                     E.store.prune(m - pd.Timedelta(hours=26)); E.save()
         E.save()
+        if P:
+            P.final(m - pd.Timedelta(minutes=1))
     else:
         S = AWSSource(E.C, pd, E.G, E.A)
         now = pd.Timestamp.now(tz='UTC')
         import signal
         signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))   # stop -> save and exit
         print(f'warming up: last {a.warmup_live_h} h of GLM files...', flush=True)
-        for h in [now.floor('h') - pd.Timedelta(hours=k) for k in range(a.warmup_live_h, 0, -1)]:
-            keys = E.G.list_keys(f'GLM-L2-LCFA/{h:%Y}/{h:%j}/{h:%H}/', E.C.aws(h))
-            for info, fl, gr, ev in S.pool.map(lambda k: E.G._process_file(k, E.C.aws(h)), keys):
-                E.store.add(info, fl, gr, ev)
-            S.seen |= set(keys)
+        try:
+            for h in [now.floor('h') - pd.Timedelta(hours=k) for k in range(a.warmup_live_h, 0, -1)]:
+                keys = E.G.list_keys(f'GLM-L2-LCFA/{h:%Y}/{h:%j}/{h:%H}/', E.C.aws(h))
+                for info, fl, gr, ev in S.pool.map(lambda k: E.G._process_file(k, E.C.aws(h)), keys):
+                    E.store.add(info, fl, gr, ev)
+                S.seen |= set(keys)
+        except KeyboardInterrupt:
+            print('stopped during warm-up', flush=True)
+            S.pool.shutdown(wait=False, cancel_futures=True)
+            os._exit(0)                                  # worker threads may still be downloading: leave now
         m = (pd.Timestamp.now(tz='UTC') - pd.Timedelta(minutes=1) - GRACE).floor('min')
         done = 0
         print(f'running: scoring every minute from {m:%H:%M} UTC' + (f', stopping after {a.minutes} min' if a.minutes else ''), flush=True)
@@ -347,7 +418,10 @@ def main():
                 try:
                     S.poll(now, E.store)
                     while now >= m + pd.Timedelta(minutes=1) + GRACE:
-                        E.step(m); m += pd.Timedelta(minutes=1); done += 1
+                        E.step(m)
+                        if P:
+                            P.minute(m)
+                        m += pd.Timedelta(minutes=1); done += 1
                         if m.minute % 5 == 0:                    # minutes.parquet every 5 min (the viewer's Live tab reads it)
                             E.save()
                         if m.minute == 0:
@@ -360,6 +434,8 @@ def main():
             print('stopped', flush=True)
         finally:
             E.save()
+            if P:
+                P.final(m - pd.Timedelta(minutes=1))
 
 
 if __name__ == '__main__':

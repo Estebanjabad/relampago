@@ -1773,6 +1773,11 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
     if (full) { delete lvCur.obj; const sec = $('#lvobj'); sec.replaceChildren(el('h2', {}, lvSel == null ? 'Storm history' : `Storm ${lvSel}`), ...lvObject()); }
   }
 
+  function lvLate() {                                  // warn when a running run's data stops arriving
+    const e = $('#lvlate'); if (!e || !LV) return;
+    const late = Math.round((Date.now() - new Date(LV.built).getTime()) / 60000);
+    e.textContent = LV.running && late >= 4 ? `⚠ no update for ${late} min: the runner may have stopped or lost its connection` : '';
+  }
   function renderLive() {
     lvStop(); lvCur = {};
     const root = $('#liv'); root.innerHTML = '';
@@ -1783,6 +1788,7 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
     const tr = LV.train;
     const take = `Every minute, a runner on the cluster tracks storms in GOES GLM lightning and gives each storm the <b>chance that its lightning surges</b>: that its LMA flash rate at least doubles, to 10 flashes/min or more, over the next 10 minutes. An <b>alert</b> fires when a storm's chance first rises past ${lvPct(LV.thr)}. Storms are scored once they are 10 min old, have at least 3 GLM flashes in 10 min and have not just merged with another. In cross-validation on the ${tr.episodes} RELAMPAGO surges, alerts at this setting warned ${Math.round(tr.warned * 100)}% of surges, with ${f(tr.wrong_h, 1)} wrong alerts per active storm hour. <i>Experimental research output, not an official warning.</i>`
       + (LV.replay ? ' <br><b>This is a replay of a past storm</b>, run minute by minute exactly as it would run live (it matches the batch pipeline input for input), with the LMA network’s observations added to show what really happened. The model was trained on this season, so its replays look somewhat better than the cross-validated figures.'
+        : window.LV_STANDALONE ? ' This page checks for new data every 30 seconds: while the runner is on, the map moves to the newest minute by itself (unless you are looking back in time; press Latest to follow again).'
         : ' The page does not reach the cluster by itself: it shows the run as of its last update (time above). Ask Claude to update it, or to keep updating it every few minutes while a storm is on; an open page picks up a new update on its own or on reload.');
     const s = section('live', 'Live surge warnings', take);
     const d0 = lvDate(0), d1 = lvDate(n - 1), bt = new Date(LV.built);
@@ -1790,6 +1796,7 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
     stat.append(el('span', {}, [el('b', {}, LV.label)]), el('span', {}, `${dl(d0)}, ${hm(d0)}–${hm(d1)} local (${hmU(d0)}–${hmU(d1)} UTC)`));
     if (!LV.replay) stat.append(el('span', { class: LV.running ? 'on' : 'off' }, LV.running ? '● runner on' : '○ runner stopped: showing its last run'),
       el('span', {}, `updated ${dl(bt)}, ${hm(bt)} local`));
+    if (!LV.replay) stat.append(el('span', { class: 'off', id: 'lvlate' }));
     stat.append(el('span', {}, `${LV.alerts.length} alert${LV.alerts.length === 1 ? '' : 's'}`));
     if (LV.replay) stat.append(el('span', {}, `${LV.alerts.filter(a => a.hit).length} followed by a surge · ${LV.onsets.filter(o => o.warned).length} of ${LV.onsets.length} surges warned`));
     const play = el('div', { class: 'cplay' });
@@ -1826,11 +1833,13 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
       lvFollow = false; pb.textContent = 'Pause'; pb.classList.add('on');
       lvTimer = setInterval(() => { lvT = Math.min(n - 1, lvT + 1); lvSave(); draw(false); if (lvT >= n - 1) lvStop(); }, 1000 / lvSpeed);
     });
-    draw(true);
-    if (!lvPoll && LV.running) lvPoll = setInterval(() => {         // pick up a republished live.json
-      if (location.hash !== '#live') return;
-      fetch('live.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.built !== LV.built) { LV = lvPrep(d); renderLive(); } }).catch(() => {});
-    }, 60000);
+    draw(true); lvLate();
+    const SA = !!window.LV_STANDALONE;
+    if (!lvPoll && (LV.running || SA)) lvPoll = setInterval(() => {   // pick up new data (standalone page: uploaded every minute)
+      if (!SA && location.hash !== '#live') return;
+      fetch(SA ? 'live.json?t=' + Date.now() : 'live.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+        .then(d => { if (d && d.built !== LV.built) { LV = lvPrep(d); if (!lvTimer) { const y = window.scrollY; renderLive(); requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y))); } } lvLate(); }).catch(() => lvLate());
+    }, SA ? 30000 : 60000);
   }
 
   // ---------- routing between the three views

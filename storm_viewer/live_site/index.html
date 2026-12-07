@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RELAMPAGO live surge warnings</title>
+<meta name="description" content="Experimental live lightning-surge warnings for storms near Córdoba, Argentina, from GOES satellite lightning data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: a field-campaign logbook. Sticky instrument bar on top, then one full-width card per storm event,
+   each a strip chart of flashes per minute (LMA truth vs model vs raw GLM). */
+:root {
+  --bg: #f6f7f8; --surface: #fcfcfb; --ink: #0f1419; --ink-2: #4b5560; --ink-3: #7a838c;
+  --rule: #dfe3e7; --grid: #e9ecef; --chip: #eef1f4;
+  --lma: #eb6834; --model: #2a78d6; --compare: #1baf7a; --glm: #8a939b; --radar: #7a52cc;
+  --good: #1a7f37; --warn: #b35900; --drop: #e0a100;
+  --f-display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121416; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8d9196;
+  --rule: #2e3236; --grid: #26292c; --chip: #24282c;
+  --lma: #d95926; --model: #3987e5; --compare: #199e70; --glm: #8f969c; --radar: #a688f0;
+  --good: #4ac26b; --warn: #e0943a; --drop: #d4a017; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121416; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --ink-3: #8d9196;
+  --rule: #2e3236; --grid: #26292c; --chip: #24282c;
+  --lma: #d95926; --model: #3987e5; --compare: #199e70; --glm: #8f969c; --radar: #a688f0;
+  --good: #4ac26b; --warn: #e0943a; --drop: #d4a017; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.45; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.top { padding-block: 28px 14px; }
+h1 { font-family: var(--f-display); font-weight: 600; font-size: 1.75rem; letter-spacing: -0.01em; margin: 0 0 6px; text-wrap: balance; }
+.lede { color: var(--ink-2); max-width: 70ch; margin: 0; }
+.meta { color: var(--ink-3); font-family: var(--f-mono); font-size: 12px; margin-top: 8px; }
+
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--rule); }
+.bar .wrap { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; padding-block: 10px; }
+.ctl { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ctl label, .ctl .lab { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-3); }
+select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; padding: 5px 8px; max-width: 100%; }
+select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--model); outline-offset: 2px; }
+.check { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink-2); padding-bottom: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-left: auto; padding-bottom: 5px; font-size: 13px; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key svg { flex: none; }
+
+section.summary { padding-block: 18px 6px; }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 1.1rem; margin: 0 0 8px; }
+.tablebox { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 220px; }
+th { font-weight: 500; color: var(--ink-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+td { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+td:first-child { font-family: var(--f-body); }
+td .desc { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; max-width: 60ch; }
+tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--model); }
+tr.cmp td:first-child { box-shadow: inset 3px 0 0 var(--compare); }
+tr:last-child td { border-bottom: 0; }
+.hint { color: var(--ink-3); font-size: 12px; margin: 6px 0 0; max-width: 90ch; }
+
+main { padding-block: 14px 48px; display: flex; flex-direction: column; gap: 14px; }
+.count { color: var(--ink-3); font-size: 13px; }
+article.ev { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px 8px; position: relative; min-width: 0; }
+.evhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.evhead h3 { font-family: var(--f-display); font-weight: 600; font-size: 1rem; margin: 0; }
+.evhead .grp { color: var(--ink-3); font-size: 12px; font-family: var(--f-mono); }
+.stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.chip { background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.chip b { color: var(--ink); font-weight: 600; font-family: var(--f-mono); }
+.chip.warn b { color: var(--warn); }
+.chip.good b { color: var(--good); }
+.chip.drop { background: color-mix(in srgb, var(--drop) 22%, var(--chip)); }
+.tip .dropnote { color: var(--ink-2); font-size: 11px; margin-top: 3px; border-top: 1px solid var(--grid); padding-top: 3px; }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.chart text { fill: var(--ink-3); font-family: var(--f-mono); font-size: 11px; }
+.chart text.ovlab { fill: var(--ink-2); font-family: var(--f-body); font-size: 12px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); min-width: 150px; z-index: 2; }
+.tip .t { color: var(--ink-3); font-family: var(--f-mono); margin-bottom: 3px; }
+.tip .r { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.tip .r span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.tip .r b { font-family: var(--f-mono); font-weight: 500; color: var(--ink); }
+.status { color: var(--ink-2); padding: 24px 0; }
+.tznote { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.tznote b { color: var(--ink); font-weight: 600; } .tznote svg { flex: none; color: var(--ink-3); }
+.chart text.tz, .fchart text.tz { fill: var(--ink-3); font-family: var(--f-body); font-size: 11px; }
+@media (max-width: 640px) { h1 { font-size: 1.4rem; } .legend { margin-left: 0; } }
+@media (prefers-reduced-motion: no-preference) { article.ev { transition: border-color .15s; } article.ev:hover { border-color: var(--ink-3); } }
+
+
+/* Findings view: one section per thesis result; figure, table, short takeaway. Same tokens as the viewer. */
+:root { --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; } }
+:root[data-theme="dark"] { --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; }
+nav.tabs { display: flex; gap: 4px; margin-top: 14px; border-bottom: 1px solid var(--rule); }
+nav.tabs a { font: 500 14px var(--f-body); color: var(--ink-2); text-decoration: none; padding: 8px 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+/* cells tab: animated map of LMA cells vs GLM objects */
+.cmap { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 18px; align-items: start; }
+@media (max-width: 720px) { .cmap { grid-template-columns: minmax(0, 1fr); } }
+.cmap svg.map { width: 100%; height: auto; max-height: 680px; display: block; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
+.cplay { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 10px 0 12px; }
+.cplay button, .ceps button { font: 600 13px var(--f-body); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); cursor: pointer; min-width: 44px; }
+.cplay button.on, .ceps button.on { background: var(--model); color: #fff; border-color: var(--model); }
+.cplay input[type=range] { flex: 1 1 220px; min-width: 0; accent-color: var(--model); }
+.cplay .clock { font: 600 20px var(--f-mono); min-width: 5.5ch; }
+.ceps { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+.cside { font-size: 13px; min-width: 0; }
+.cside table { width: 100%; }
+.cside .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.ckeys { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin: 8px 0 0; }
+.ckeys span { display: inline-flex; align-items: center; gap: 6px; }
+nav.tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--model); }
+nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px; }
+.fnd { padding-block: 18px 56px; display: flex; flex-direction: column; gap: 18px; }
+.fnd section.f { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 16px 18px 14px; min-width: 0; }
+.fnd h2 { font-size: 1.15rem; margin: 0 0 4px; text-wrap: balance; }
+.fnd .take { color: var(--ink-2); max-width: 75ch; margin: 4px 0 12px; }
+.fnd .take b { color: var(--ink); font-weight: 600; }
+.fnd h3 { font: 600 13px var(--f-body); color: var(--ink-2); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+.fnd .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 22px; }
+.fnd .grid2 > * { min-width: 0; }
+.fnd .src { color: var(--ink-3); font-size: 12px; margin: 8px 0 0; }
+.fnd .fchart { position: relative; width: 100%; }
+.fnd .fchart svg { display: block; width: 100%; height: auto; }
+.fnd .fchart text { fill: var(--ink-3); font-family: var(--f-mono); font-size: 11px; }
+.fnd .fchart text.lab { fill: var(--ink-2); font-family: var(--f-body); font-size: 12px; }
+.fnd .keys { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); margin: 2px 0 6px; }
+.fnd .keys span { display: inline-flex; align-items: center; gap: 6px; }
+.fnd td.pos { color: var(--warn); } .fnd td.neg { color: var(--good); }
+.fnd tr.hl td { background: color-mix(in srgb, var(--model) 9%, transparent); }
+.fnd ol.pipe { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 10px; counter-reset: step; }
+.fnd ol.pipe li { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start; counter-increment: step; }
+.fnd ol.pipe li::before { content: counter(step); font: 600 13px var(--f-mono); color: var(--model); border: 1.5px solid var(--model); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; }
+.fnd ol.pipe b { font-weight: 600; } .fnd ol.pipe p { margin: 2px 0 0; color: var(--ink-2); max-width: 80ch; }
+.fnd .defs { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; color: var(--ink-2); }
+.fnd .defs dt { font-weight: 600; color: var(--ink); } .fnd .defs dd { margin: 0; }
+/* Jumps view: per storm day, regional strip + small multiples of LMA cells with their jumps. */
+.fnd .jgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px 18px; margin-top: 10px; }
+.fnd .jcell { min-width: 0; border-top: 1px solid var(--grid); padding-top: 6px; }
+.fnd .jcell .jh { font-size: 12.5px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.fnd .jcell .jh b { color: var(--ink); font-weight: 600; font-family: var(--f-mono); }
+.fnd .jcell .jh .stc { color: var(--warn); }
+.fnd .jctl { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 4px 0 0; }
+@media (max-width: 520px) { .fnd .defs { grid-template-columns: 1fr; } .fnd .defs dd { margin-bottom: 6px; } }
+
+.top .lede a { color: inherit; }
+</style>
+</head><body>
+<header class="top"><div class="wrap">
+  <h1>RELAMPAGO live surge warnings</h1>
+  <p class="lede">Experimental research output, updated every minute while the runner is on: which storms near Córdoba are likely to see their lightning surge in the next 10 minutes, from GOES-19 satellite lightning (GLM) and cloud-top (ABI) data. Not an official warning. The research behind it is in the <a href="https://claude.ai/artifact/Arn9q7LjB92vo6DfoZFMnT">RELAMPAGO storm viewer</a>.</p>
+</div></header>
+<main class="wrap fnd" id="liv"><div class="status">Loading…</div></main>
+<script>
+window.LV_STANDALONE = true;
+(() => {
+  const $ = s => document.querySelector(s);
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag, attrs = {}, ns) => { const e = ns ? document.createElementNS(NS, tag) : document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const sv = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const txt = (s) => document.createTextNode(s);
+  const f = (v, d = 3) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const html = (s) => { const t = document.createElement('template'); t.innerHTML = s; return t.content; };
+  const widthOf = box => Math.max(300, box.clientWidth || 640);
+  const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const p2 = n => String(n).padStart(2, '0');
+  const LOFF = -180;                                       // Cordoba local time = UTC - 3 h
+  const lt = d => new Date(d.getTime() + LOFF * 60000);
+  const hmU = d => `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+  const hm = d => hmU(lt(d));                              // local time
+  const dl = d => { const x = lt(d); return `${x.getUTCDate()} ${MONS[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
+  function section(id, title, take, ...kids) {
+    const s = el('section', { class: 'f', id: 'f-' + id });
+    s.append(el('h2', {}, title));
+    if (take) { const p = el('p', { class: 'take' }); p.append(html(take)); s.append(p); }
+    kids.flat().forEach(k => k && s.append(k));
+    return s;
+  }
+  function table(cols, rows, opts = {}) {
+    const t = el('table'); const tr = el('tr');
+    cols.forEach(c => tr.append(el('th', { scope: 'col', ...(c.title ? { title: c.title } : {}) }, c.label)));
+    t.append(el('thead', {}, tr)); const tb = el('tbody');
+    rows.forEach(r => {
+      const row = el('tr', opts.hl && opts.hl(r) ? { class: 'hl' } : {});
+      cols.forEach(c => { const v = c.get(r); const td = el('td', c.cls ? { class: c.cls(r) || '' } : {}); td.append(v instanceof Node ? v : txt(v ?? '–')); row.append(td); });
+      tb.append(row);
+    });
+    t.append(tb); return el('div', { class: 'tablebox' }, t);
+  }
+  function tipFor(box) { const t = el('div', { class: 'tip', hidden: '' }); box.append(t); return t; }
+  function showTip(tip, box, x, lines) {
+    tip.innerHTML = ''; lines.forEach((l, i) => { const d = el('div', { class: i === 0 ? 't' : 'r' }); if (i === 0) d.textContent = l; else { d.append(el('span', {}, l[0]), el('b', {}, l[1])); } tip.append(d); });
+    tip.hidden = false; const bw = box.clientWidth, tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(x + 12, bw - tw)) + 'px'; tip.style.top = '4px';
+    if (x + 12 + tw > bw) tip.style.left = Math.max(0, x - tw - 12) + 'px';
+  }
+  function niceTicks(lo, hi, n) {
+    const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / p;
+    const st = (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * p; const t = [];
+    for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) t.push(+v.toFixed(10)); return t;
+  }
+  function movAvg(v, w) { const h = Math.floor(w / 2); return v.map((_, i) => { let s = 0, c = 0; for (let j = Math.max(0, i - h); j <= Math.min(v.length - 1, i + h); j++) { s += v[j]; c++; } return s / c; }); }
+
+  // ---------- live surge warnings (live.json from models/live/build_live_view.py)
+  let LV = null, lvT = null, lvSel = null, lvFollow = true, lvTimer = null, lvSpeed = 4, lvPoll = null, lvCur = {};
+  const LVKEY = 'lv-state';
+  try { const s = JSON.parse(sessionStorage.getItem(LVKEY) || 'null'); if (s) { lvSel = s.sel; lvFollow = s.follow !== false; lvT = s.t; } } catch (e) { /* no storage */ }
+  const lvSave = () => { try { sessionStorage.setItem(LVKEY, JSON.stringify({ sel: lvSel, follow: lvFollow, t: lvT })); } catch (e) { /* no storage */ } };
+  const lvPct = v => v == null ? '–' : (v < 0.01 ? '<1%' : Math.round(v * 100) + '%');
+  const lvDate = i => new Date(new Date(LV.t0).getTime() + i * 60000);
+  document.head.append(el('style', {}, txt(`
+.lvstat { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); margin: 4px 0 10px; }
+.lvstat b { color: var(--ink); font-weight: 600; }
+.lvstat .on { color: var(--good); } .lvstat .off { color: var(--ink-3); }
+.lvside .clock { font: 600 22px var(--f-mono); } .lvside .clock small { font: 13px var(--f-body); color: var(--ink-3); margin-left: 6px; }
+.lvside .cnt { color: var(--ink-2); margin: 2px 0 10px; }
+.lvside table { width: 100%; border-collapse: collapse; } .lvside th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12px; padding: 3px 4px; border-bottom: 1px solid var(--rule); }
+.lvside td { padding: 4px; border-bottom: 1px solid var(--grid); font-family: var(--f-mono); font-size: 12.5px; white-space: nowrap; }
+.lvside tr.row { cursor: pointer; } .lvside tr.row:hover td { background: var(--chip); } .lvside tr.sel td { background: color-mix(in srgb, var(--model) 14%, transparent); }
+.lvside .bar { display: inline-block; height: 8px; border-radius: 2px; background: var(--model); vertical-align: 0; margin-right: 6px; }
+.lvside .al { color: var(--warn); font-family: var(--f-body); font-weight: 600; }
+.lvside .none { color: var(--ink-3); font-family: var(--f-body); }
+.lvmap circle.obj { cursor: pointer; }
+.lvkeys { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); margin-top: 8px; } .lvkeys span { display: inline-flex; align-items: center; gap: 6px; }
+.lvpanel .fchart { margin-top: 2px; } .lvpanel h3 { margin: 10px 0 2px; font-size: 13.5px; }
+`)));
+
+  function lvPrep(d) {
+    d.byMin = Array.from({ length: d.n }, () => []);
+    d.byId = new Map();
+    d.objects.forEach(o => { o.k = new Map(); o.t.forEach((t, k) => { o.k.set(t, k); d.byMin[t].push(o); }); d.byId.set(o.id, o);
+      o.pmax = Math.max(0, ...o.p.filter(v => v != null)); });
+    d.maxp = d.byMin.map((os, t) => { let b = null; os.forEach(o => { const p = o.p[o.k.get(t)]; if (p != null && (b == null || p > b)) b = p; }); return b; });
+    d.alerts = d.objects.flatMap(o => o.a.map(t => ({ t, o, p: o.p[o.k.get(t)], x: o.x[o.k.get(t)], y: o.y[o.k.get(t)] }))).sort((a, b) => a.t - b.t);
+    d.fl = Array.from({ length: d.n }, () => []);
+    d.flashes.forEach(([t, x, y]) => { if (t >= -9 && t < d.n) for (let a = Math.max(0, t); a < Math.min(d.n, t + 10); a++) d.fl[a].push([t, x, y]); });
+    if (d.replay) {                                   // what happened: alert followed by a surge? surge warned?
+      d.alerts.forEach(a => { const s = new Set(a.o.s); a.hit = [0, 1, 2, 3, 4, 5].some(k => s.has(a.t + k)); });
+      d.onsets = d.objects.flatMap(o => { const s = new Set(o.s); return o.s.filter(t => !s.has(t - 1)).map(t => ({ t, o, warned: o.a.some(a => a >= t - 5 && a <= t) })); }).sort((a, b) => a.t - b.t);
+    }
+    const xs = [], ys = [];
+    d.objects.forEach(o => o.t.forEach((t, k) => { if (o.g[k] >= 3) { xs.push(o.x[k]); ys.push(o.y[k]); } }));
+    d.flashes.forEach(r => { if (Math.hypot(r[1], r[2]) < 130) { xs.push(r[1]); ys.push(r[2]); } });
+    const q = (a, p) => { const b = a.slice().sort((u, v) => u - v); return b.length ? b[Math.floor(p * (b.length - 1))] : 0; };
+    const x0 = q(xs, .01) - 10, x1 = q(xs, .99) + 10, y0 = q(ys, .01) - 10, y1 = q(ys, .99) + 10, w = Math.max(x1 - x0, y1 - y0, 60);
+    d.ext = [(x0 + x1) / 2 - w / 2, -((y0 + y1) / 2 + w / 2), w];
+    return d;
+  }
+  function lvStop() { if (lvTimer) { clearInterval(lvTimer); lvTimer = null; } const b = $('#lvplay'); if (b) { b.textContent = 'Play'; b.classList.remove('on'); } }
+  function lvDefaultSel() {
+    const a = LV.alerts.filter(a => a.t <= lvT); if (a.length) return a[a.length - 1].o.id;
+    let best = null, bp = -1; LV.byMin[lvT].forEach(o => { const k = o.k.get(lvT), p = o.p[k] ?? -1 + o.g[k] / 1e4; if (p > bp) { bp = p; best = o.id; } });
+    return best ?? (LV.objects[0] && LV.objects[0].id);
+  }
+
+  function lvMap(box) {
+    const [vx, vy, w] = LV.ext, u = w / 100, t = lvT;
+    const svg = sv('svg', { class: 'map lvmap', viewBox: `${vx} ${vy} ${w} ${w}`, role: 'img', 'aria-label': `Storm objects and their surge probability at ${hm(lvDate(t))} local time` });
+    const ns = { 'vector-effect': 'non-scaling-stroke' };
+    svg.append(sv('circle', { cx: 0, cy: 0, r: 100, fill: 'none', stroke: 'var(--rule)', 'stroke-width': 1, 'stroke-dasharray': '4 4', ...ns }));
+    for (let r = 25; r < 100; r += 25) svg.append(sv('circle', { cx: 0, cy: 0, r, fill: 'none', stroke: 'var(--grid)', 'stroke-width': 1, ...ns }));
+    svg.append(sv('path', { d: `M${-2 * u} 0H${2 * u}M0 ${-2 * u}V${2 * u}`, stroke: 'var(--ink-2)', 'stroke-width': 1.5, ...ns }));
+    if (Math.abs(LV.center[0] + 31.7) < 0.01 && Math.abs(LV.center[1] + 64.1) < 0.01) {      // Córdoba city
+      const cx = -7.6, cy = -31.1;
+      svg.append(sv('rect', { x: cx - .8 * u, y: cy - .8 * u, width: 1.6 * u, height: 1.6 * u, fill: 'var(--ink-2)' }));
+      const tx = sv('text', { x: cx + 1.6 * u, y: cy + .8 * u, 'font-size': 2.3 * u, fill: 'var(--ink-2)', 'font-family': 'var(--f-body)' }); tx.textContent = 'Córdoba'; svg.append(tx);
+    }
+    // GLM flashes of the last 10 min (darker = newer)
+    const byAge = Array.from({ length: 10 }, () => '');
+    LV.fl[t].forEach(([ft, x, y]) => { const a = t - ft; if (a < 0 || a > 9) return; const s = (a === 0 ? .45 : .3) * u; byAge[a] += `M${(x - s).toFixed(1)} ${(-y - s).toFixed(1)}h${(2 * s).toFixed(2)}v${(2 * s).toFixed(2)}h${(-2 * s).toFixed(2)}z`; });
+    byAge.forEach((d, a) => { if (d) svg.append(sv('path', { d, fill: 'var(--glm)', 'fill-opacity': a === 0 ? .85 : .5 - a * .035 })); });
+    const os = LV.byMin[t];
+    // tracks: last 20 min
+    os.forEach(o => { let d = ''; o.t.forEach((tt, k) => { if (tt > t || tt < t - 20) return; d += (d ? 'L' : 'M') + o.x[k] + ' ' + (-o.y[k]); });
+      if (d.includes('L')) svg.append(sv('path', { d, fill: 'none', stroke: o.id === lvSel ? 'var(--ink)' : 'var(--ink-3)', 'stroke-width': o.id === lvSel ? 1.6 : 1, opacity: .7, ...ns })); });
+    // alerts of the last 10 min
+    LV.alerts.forEach(al => { const a = t - al.t; if (a < 0 || a > 9) return; const x = al.x, y = -al.y - 1.5 * u, s = 2.4 * u;
+      svg.append(sv('path', { d: `M${x} ${y - s * 1.6}L${x + s} ${y}L${x - s} ${y}Z`, fill: 'var(--warn)', 'fill-opacity': 1 - a * .07, stroke: 'var(--surface)', 'stroke-width': 1.5, ...ns })); });
+    // objects: size = GLM flashes in 10 min; fill = surge probability (hollow: not scored)
+    const R = g => u * (1.2 + 1.6 * Math.log1p(g) / Math.LN10);
+    [...os].sort((a, b) => (a.id === lvSel) - (b.id === lvSel)).forEach(o => {
+      const k = o.k.get(t), p = o.p[k], x = o.x[k], y = -o.y[k], r = R(o.g[k]);
+      const c = sv('circle', { class: 'obj', cx: x, cy: y, r, fill: p == null ? 'var(--surface)' : 'var(--model)', 'fill-opacity': p == null ? .6 : .12 + .88 * Math.min(1, p / .4),
+        stroke: p == null ? 'var(--glm)' : 'var(--model)', 'stroke-width': 1.5, ...(p == null ? { 'stroke-dasharray': '2 2' } : {}), ...ns });
+      const tl = sv('title'); tl.textContent = `Storm ${o.id}: ${p == null ? 'not scored' : 'surge chance ' + lvPct(p)}, ${o.g[k]} GLM flashes in 10 min`; c.append(tl);
+      c.addEventListener('click', () => { lvSel = o.id; lvSave(); lvDraw(true); });
+      svg.append(c);
+      if (o.id === lvSel) svg.append(sv('circle', { cx: x, cy: y, r: r + 1.2 * u, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2, ...ns }));
+      if (p != null && (p >= 0.05 || o.id === lvSel)) {
+        const tx = sv('text', { x: x + r + .8 * u, y: y + .9 * u, 'font-size': 2.6 * u, 'font-family': 'var(--f-mono)', 'font-weight': 600, fill: 'var(--ink)', stroke: 'var(--surface)', 'stroke-width': .5 * u, 'paint-order': 'stroke' });
+        tx.textContent = lvPct(p); svg.append(tx);
+      }
+    });
+    const sb = sv('g'), bx = vx + 4 * u, by = vy + w - 4 * u;
+    sb.append(sv('path', { d: `M${bx} ${by}H${bx + 25}`, stroke: 'var(--ink)', 'stroke-width': 2, ...ns }));
+    const st = sv('text', { x: bx, y: by - 1.5 * u, 'font-size': 2.4 * u, fill: 'var(--ink-2)', 'font-family': 'var(--f-body)' }); st.textContent = '25 km'; sb.append(st); svg.append(sb);
+    box.replaceChildren(svg);
+  }
+
+  function lvSide(side) {
+    const t = lvT, d = lvDate(t), os = LV.byMin[t];
+    const sc = os.filter(o => o.p[o.k.get(t)] != null).sort((a, b) => o2p(b) - o2p(a));
+    function o2p(o) { return o.p[o.k.get(t)]; }
+    side.replaceChildren();
+    const ck = el('div', { class: 'clock' }, hm(d)); ck.append(el('small', {}, `local · ${hmU(d)} UTC · ${dl(d)}`)); side.append(ck);
+    side.append(el('div', { class: 'cnt' }, `${os.length} storm object${os.length === 1 ? '' : 's'} tracked, ${sc.length} scored`));
+    if (!sc.length) { side.append(el('div', { class: 'none' }, os.length ? 'No storm is old and active enough to be scored this minute.' : 'No lightning near the network this minute.')); return; }
+    const tb = el('table'); tb.append(el('thead', {}, el('tr', {}, [el('th', {}, 'Storm'), el('th', {}, 'Surge chance'), el('th', { title: 'GLM flashes in the last 10 min' }, 'GLM/10 min'), el('th', {}, 'Age')])));
+    const body = el('tbody');
+    sc.slice(0, 14).forEach(o => {
+      const k = o.k.get(t), p = o.p[k], alerted = o.a.some(a => a <= t && a > t - 10);
+      const pc = el('td'); pc.append(el('span', { class: 'bar', style: `width:${Math.max(2, Math.round(70 * Math.min(1, p / .4)))}px` }), txt(lvPct(p)));
+      if (alerted) pc.append(el('span', { class: 'al' }, ' ▲ alert'));
+      const tr = el('tr', { class: 'row' + (o.id === lvSel ? ' sel' : ''), tabindex: '0' }, [el('td', {}, String(o.id)), pc, el('td', {}, String(o.g[k])), el('td', {}, (t - o.t[0]) + ' min')]);
+      const pick = () => { lvSel = o.id; lvSave(); lvDraw(true); };
+      tr.addEventListener('click', pick); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+      body.append(tr);
+    });
+    tb.append(body); side.append(tb);
+    if (sc.length > 14) side.append(el('div', { class: 'none' }, `and ${sc.length - 14} more below 1%`));
+  }
+
+  // stacked time panels sharing one x axis (minute index a..b). panel: {h, title, top, ticks, fmt, unit, series:[{v,color,w,dash,op}], bands, hline, marks}
+  function lvPanels(panels, a, b, label, tipRows, curKey) {
+    const box = el('div', { class: 'fchart' }), tip = tipFor(box);
+    requestAnimationFrame(() => {
+      const W = widthOf(box), M = { l: 46, r: 14, t: 20, b: 6 }, gap = 30, axisH = 24;
+      const H = panels.reduce((s, p) => s + p.h + gap, 0) + axisH - gap + M.t;
+      const span = Math.max(1, b - a), X = i => M.l + (W - M.l - M.r) * (i - a) / span;
+      const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label });
+      let y0 = M.t;
+      panels.forEach(p => {
+        const Y = v => y0 + p.h - p.h * Math.min(Math.max(v, 0), p.top) / p.top;
+        if (p.title) { const tt = sv('text', { x: M.l, y: y0 - 7, class: 'tz', 'text-anchor': 'start' }); tt.textContent = p.title; svg.append(tt); }
+        (p.bands || []).forEach(([s, e]) => svg.append(sv('rect', { x: X(s) - .5, y: y0, width: Math.max(2, X(e + 1) - X(s)), height: p.h, fill: 'var(--warn)', opacity: .16 })));
+        p.ticks.forEach(v => { svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(v), y2: Y(v), stroke: 'var(--grid)' })); const tx = sv('text', { x: M.l - 6, y: Y(v) + 4, 'text-anchor': 'end' }); tx.textContent = p.fmt(v); svg.append(tx); });
+        svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: y0 + p.h, y2: y0 + p.h, stroke: 'var(--rule)' }));
+        if (p.hline != null) svg.append(sv('line', { x1: M.l, x2: W - M.r, y1: Y(p.hline), y2: Y(p.hline), stroke: 'var(--warn)', 'stroke-width': 1.2, 'stroke-dasharray': '5 3' }));
+        p.series.forEach(s => { let d = '', pen = false; s.v.forEach((v, j) => { const i = a + j; if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; });
+          svg.append(sv('path', { d, fill: 'none', stroke: s.color, 'stroke-width': s.w || 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...(s.dash ? { 'stroke-dasharray': s.dash } : {}), ...(s.op ? { opacity: s.op } : {}) })); });
+        (p.marks || []).forEach(m => { const x = X(m.i), y = Y(m.v) - 3, s = 5;
+          if (m.kind === 'onset') svg.append(sv('path', { d: `M${x} ${y0 + p.h}V${y0 + p.h - 9}`, stroke: 'var(--lma)', 'stroke-width': 2.5, 'stroke-linecap': 'round' }));
+          else svg.append(sv('path', { d: `M${x} ${y - s * 1.6}L${x + s} ${y}L${x - s} ${y}Z`, fill: m.hollow ? 'var(--surface)' : 'var(--warn)', stroke: m.hollow ? 'var(--warn)' : 'var(--surface)', 'stroke-width': 1.5 })); });
+        y0 += p.h + gap;
+      });
+      const yb = y0 - gap;
+      const stepMin = [5, 10, 15, 30, 60, 120, 180].find(s => span / s <= Math.max(3, Math.floor((W - M.l) / 70))) || 360;
+      const a0 = new Date(LV.t0).getTime() / 60000 + a;
+      for (let m = Math.ceil((a0 + LOFF) / stepMin) * stepMin - LOFF; m <= a0 + span; m += stepMin) {
+        const x = X(a + m - a0); svg.append(sv('line', { x1: x, x2: x, y1: yb, y2: yb + 4, stroke: 'var(--ink-3)' }));
+        const tx = sv('text', { x, y: yb + 16, 'text-anchor': 'middle' }); tx.textContent = hm(new Date(m * 60000)); svg.append(tx);
+      }
+      const cur = sv('line', { y1: M.t, y2: yb, stroke: 'var(--ink)', 'stroke-width': 1, opacity: .55 }); svg.append(cur);
+      const setCur = i => { const ok = i >= a && i <= b; cur.setAttribute('visibility', ok ? 'visible' : 'hidden'); if (ok) { cur.setAttribute('x1', X(i)); cur.setAttribute('x2', X(i)); } };
+      setCur(lvT); lvCur[curKey] = setCur;
+      const hair = sv('line', { y1: M.t, y2: yb, stroke: 'var(--ink-3)', visibility: 'hidden', 'stroke-dasharray': '2 2' }); svg.append(hair);
+      const hit = sv('rect', { x: M.l, y: 0, width: W - M.l - M.r, height: H, fill: 'transparent', style: 'cursor:pointer' }); svg.append(hit);
+      const at = e => { const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) * W / r.width; return [Math.max(a, Math.min(b, Math.round(a + (sx - M.l) / (W - M.l - M.r) * span))), r]; };
+      hit.addEventListener('pointermove', e => { const [i, r] = at(e); hair.setAttribute('x1', X(i)); hair.setAttribute('x2', X(i)); hair.setAttribute('visibility', 'visible');
+        const d = lvDate(i); showTip(tip, box, X(i) * r.width / W, [`${hm(d)} local (${hmU(d)} UTC) · click to show this minute`, ...tipRows(i)]); });
+      hit.addEventListener('pointerleave', () => { hair.setAttribute('visibility', 'hidden'); tip.hidden = true; });
+      hit.addEventListener('click', e => { lvStop(); lvFollow = false; lvT = at(e)[0]; lvSave(); lvDraw(false); });
+      box.prepend(svg);
+    });
+    return box;
+  }
+  const lvKey = (kind, color, label, dash) => { const sw = sv('svg', { width: 22, height: 12 });
+    if (kind === 'line') sw.append(sv('line', { x1: 1, y1: 6, x2: 21, y2: 6, stroke: color, 'stroke-width': 2.5, 'stroke-linecap': 'round', ...(dash ? { 'stroke-dasharray': dash } : {}) }));
+    else if (kind === 'band') sw.append(sv('rect', { x: 1, y: 0, width: 20, height: 12, fill: color, opacity: .3 }));
+    else if (kind === 'tri') sw.append(sv('path', { d: 'M11 1L17 11H5Z', fill: dash ? 'var(--surface)' : color, stroke: color, 'stroke-width': 1.5 }));
+    else if (kind === 'tick') sw.append(sv('path', { d: 'M11 2V11', stroke: color, 'stroke-width': 2.5, 'stroke-linecap': 'round' }));
+    return el('span', {}, [sw, txt(label)]); };
+  const ptop = v => { const m = Math.max(LV.thr * 1.6, v * 1.1); const tk = niceTicks(0, m, 3); return [Math.max(tk[tk.length - 1], m), tk]; };
+
+  function lvOverview() {
+    const n = LV.n, r5 = movAvg(LV.rate, 5);
+    const [pt, ptk] = ptop(Math.max(0, ...LV.maxp.filter(v => v != null)));
+    const rmax = Math.max(5, ...r5), rtk = niceTicks(0, rmax * 1.05, 3);
+    const marks = LV.alerts.map(al => ({ i: al.t, v: al.p, hollow: LV.replay && !al.hit }));
+    if (LV.replay) LV.onsets.forEach(o => marks.push({ i: o.t, v: 0, kind: 'onset' }));
+    const box = lvPanels([
+      { h: 90, title: 'GLM flashes per minute within 100 km (5-min mean)', top: Math.max(rtk[rtk.length - 1], rmax * 1.05), ticks: rtk, fmt: v => f(v, 0), series: [{ v: r5, color: 'var(--glm)', w: 1.8 }] },
+      { h: 120, title: 'Highest surge chance among scored storms', top: pt, ticks: ptk, fmt: v => Math.round(v * 100) + '%', hline: LV.thr, series: [{ v: LV.maxp, color: 'var(--model)', w: 1.8 }], marks }],
+      0, n - 1, 'Regional GLM flash rate and the highest surge chance per minute',
+      i => { const al = LV.alerts.filter(a => a.t === i);
+        return [['GLM flashes/min (100 km)', f(LV.rate[i], 0)], ['Highest surge chance', lvPct(LV.maxp[i])], ...al.map(a => ['▲ Alert, storm ' + a.o.id, lvPct(a.p) + (LV.replay ? (a.hit ? ', surge followed' : ', no surge') : '')])]; }, 'all');
+    const keys = el('div', { class: 'lvkeys' }, [lvKey('line', 'var(--glm)', 'GLM flash rate'), lvKey('line', 'var(--model)', 'Highest surge chance'), lvKey('line', 'var(--warn)', `Alert threshold (${lvPct(LV.thr)})`, '5 3'),
+      lvKey('tri', 'var(--warn)', LV.replay ? 'Alert followed by a surge' : 'Alert')]);
+    if (LV.replay) keys.append(lvKey('tri', 'var(--warn)', 'Alert, no surge followed', true), lvKey('tick', 'var(--lma)', 'Surge began (scored storm, from LMA)'));
+    return [box, keys];
+  }
+
+  function lvObject() {
+    const o = LV.byId.get(lvSel); if (!o) return [el('p', { class: 'status' }, 'Click a storm on the map or in the list to see its history.')];
+    const a = Math.max(0, o.t[0] - 5), b = Math.min(LV.n - 1, o.t[o.t.length - 1] + 5), L = b - a + 1;
+    const at = (arr, i) => { const k = o.k.get(i); return k == null ? null : arr[k]; };
+    const glm = Array.from({ length: L }, (_, j) => { const v = at(o.g, a + j); return v == null ? null : v / 10; });
+    const p = Array.from({ length: L }, (_, j) => at(o.p, a + j));
+    const series = [{ v: glm, color: 'var(--glm)', w: 1.8, dash: '1.5 3.5' }];
+    let lma = null, bands = [];
+    if (LV.replay && o.l) {
+      const raw = Array.from({ length: L }, (_, j) => at(o.l, a + j));
+      lma = raw.map((v, j) => v == null ? null : (j && raw[j - 1] != null ? (v + raw[j - 1]) / 2 : v));
+      series.unshift({ v: lma, color: 'var(--lma)', w: 2.2 });
+      const s = [...o.s].sort((u, v) => u - v); let i = 0;
+      while (i < s.length) { let j = i; while (j + 1 < s.length && s[j + 1] === s[j] + 1) j++; bands.push([s[i], s[j]]); i = j + 1; }
+    }
+    const vmax = Math.max(5, ...series.flatMap(s => s.v.filter(v => v != null))), tk = niceTicks(0, vmax * 1.05, 3);
+    const [pt, ptk] = ptop(o.pmax);
+    const marks = o.a.map(t => ({ i: t, v: at(o.p, t), hollow: LV.replay && !LV.alerts.find(x => x.o === o && x.t === t).hit }));
+    const age = o.t[o.t.length - 1] - o.t[0];
+    const box = lvPanels([
+      { h: 120, title: 'Flashes per minute', top: Math.max(tk[tk.length - 1], vmax * 1.05), ticks: tk, fmt: v => f(v, 0), series, bands },
+      { h: 100, title: 'Surge chance (next 10 min)', top: pt, ticks: ptk, fmt: v => Math.round(v * 100) + '%', hline: LV.thr, series: [{ v: p, color: 'var(--model)', w: 2 }], marks, bands }],
+      a, b, `Storm ${o.id}: flash rate and surge chance`,
+      i => { const k = o.k.get(i); if (k == null) return [['Storm ' + o.id, 'not tracked']];
+        const rows = [['GLM, last 10 min', f(o.g[k] / 10, 1) + '/min']];
+        if (lma) rows.push(['LMA, 2-min mean', lma[i - a] == null ? '–' : f(lma[i - a], 1) + '/min']);
+        rows.push(['Surge chance', o.p[k] == null ? 'not scored' : lvPct(o.p[k])]);
+        if (o.m.includes(i)) rows.push(['Note', 'just merged: not scored']);
+        if (o.a.includes(i)) rows.push(['▲ Alert', '']);
+        if (LV.replay && o.s.includes(i)) rows.push(['A surge follows', 'yes']);
+        return rows; }, 'obj');
+    const keys = el('div', { class: 'lvkeys' }, []);
+    if (lma) keys.append(lvKey('line', 'var(--lma)', 'LMA flash rate (what happened)'));
+    keys.append(lvKey('line', 'var(--glm)', 'GLM, last-10-min mean', '1.5 3.5'), lvKey('line', 'var(--model)', 'Surge chance'), lvKey('line', 'var(--warn)', 'Alert threshold', '5 3'), lvKey('tri', 'var(--warn)', 'Alert'));
+    if (lma) keys.append(lvKey('band', 'var(--warn)', 'Minutes followed by a surge (what the model tries to predict)'));
+    const tr = el('p', { class: 'take' }, `Tracked for ${age} min, from ${hm(lvDate(o.t[0]))} to ${hm(lvDate(o.t[o.t.length - 1]))} local; most GLM flashes in 10 min ${Math.max(...o.g)}; highest surge chance ${lvPct(o.pmax)}; ${o.a.length} alert${o.a.length === 1 ? '' : 's'}.`);
+    return [tr, box, keys];
+  }
+
+  function lvDraw(full) {
+    $('#lvtime').value = lvT;
+    const d = lvDate(lvT); $('#lvclock').textContent = hm(d);
+    lvMap($('#lvmap')); lvSide($('#lvside'));
+    Object.values(lvCur).forEach(fn => fn(lvT));
+    if (full) { delete lvCur.obj; const sec = $('#lvobj'); sec.replaceChildren(el('h2', {}, lvSel == null ? 'Storm history' : `Storm ${lvSel}`), ...lvObject()); }
+  }
+
+  function lvLate() {                                  // warn when a running run's data stops arriving
+    const e = $('#lvlate'); if (!e || !LV) return;
+    const late = Math.round((Date.now() - new Date(LV.built).getTime()) / 60000);
+    e.textContent = LV.running && late >= 4 ? `⚠ no update for ${late} min: the runner may have stopped or lost its connection` : '';
+  }
+  function renderLive() {
+    lvStop(); lvCur = {};
+    const root = $('#liv'); root.innerHTML = '';
+    const n = LV.n;
+    if (LV.replay && lvT == null) { const h = LV.alerts.find(a => a.hit); lvT = h ? h.t : n - 1; lvFollow = false; }
+    if (lvT == null || lvFollow || lvT >= n) lvT = n - 1;
+    if (lvSel == null || !LV.byId.has(lvSel)) lvSel = lvDefaultSel();
+    const tr = LV.train;
+    const take = `Every minute, a runner on the cluster tracks storms in GOES GLM lightning and gives each storm the <b>chance that its lightning surges</b>: that its LMA flash rate at least doubles, to 10 flashes/min or more, over the next 10 minutes. An <b>alert</b> fires when a storm's chance first rises past ${lvPct(LV.thr)}. Storms are scored once they are 10 min old, have at least 3 GLM flashes in 10 min and have not just merged with another. In cross-validation on the ${tr.episodes} RELAMPAGO surges, alerts at this setting warned ${Math.round(tr.warned * 100)}% of surges, with ${f(tr.wrong_h, 1)} wrong alerts per active storm hour. <i>Experimental research output, not an official warning.</i>`
+      + (LV.replay ? ' <br><b>This is a replay of a past storm</b>, run minute by minute exactly as it would run live (it matches the batch pipeline input for input), with the LMA network’s observations added to show what really happened. The model was trained on this season, so its replays look somewhat better than the cross-validated figures.'
+        : window.LV_STANDALONE ? ' This page checks for new data every 30 seconds: while the runner is on, the map moves to the newest minute by itself (unless you are looking back in time; press Latest to follow again).'
+        : ' The page does not reach the cluster by itself: it shows the run as of its last update (time above). Ask Claude to update it, or to keep updating it every few minutes while a storm is on; an open page picks up a new update on its own or on reload.');
+    const s = section('live', 'Live surge warnings', take);
+    const d0 = lvDate(0), d1 = lvDate(n - 1), bt = new Date(LV.built);
+    const stat = el('div', { class: 'lvstat' });
+    stat.append(el('span', {}, [el('b', {}, LV.label)]), el('span', {}, `${dl(d0)}, ${hm(d0)}–${hm(d1)} local (${hmU(d0)}–${hmU(d1)} UTC)`));
+    if (!LV.replay) stat.append(el('span', { class: LV.running ? 'on' : 'off' }, LV.running ? '● runner on' : '○ runner stopped: showing its last run'),
+      el('span', {}, `updated ${dl(bt)}, ${hm(bt)} local`));
+    if (!LV.replay) stat.append(el('span', { class: 'off', id: 'lvlate' }));
+    stat.append(el('span', {}, `${LV.alerts.length} alert${LV.alerts.length === 1 ? '' : 's'}`));
+    if (LV.replay) stat.append(el('span', {}, `${LV.alerts.filter(a => a.hit).length} followed by a surge · ${LV.onsets.filter(o => o.warned).length} of ${LV.onsets.length} surges warned`));
+    const play = el('div', { class: 'cplay' });
+    const pb = el('button', { type: 'button', id: 'lvplay' }, 'Play');
+    const prev = el('button', { type: 'button', 'aria-label': 'Previous minute' }, '‹'), next = el('button', { type: 'button', 'aria-label': 'Next minute' }, '›');
+    const rng = el('input', { type: 'range', id: 'lvtime', min: 0, max: n - 1, value: lvT, 'aria-label': 'Minute' });
+    const spd = el('select', { 'aria-label': 'Speed' }); [[2, '2 min/s'], [4, '4 min/s'], [8, '8 min/s']].forEach(([v, l]) => { const o = el('option', { value: v }, l); if (v === lvSpeed) o.selected = true; spd.append(o); });
+    const latest = el('button', { type: 'button' }, 'Latest');
+    play.append(pb, prev, rng, next, spd, latest, el('span', { class: 'clock', id: 'lvclock' }, ''));
+    const grid = el('div', { class: 'cmap' }), side = el('div', { class: 'cside lvside', id: 'lvside' });
+    grid.append(el('div', { id: 'lvmap' }), side);
+    const keys = el('div', { class: 'lvkeys' });
+    keys.append(html(`<span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="var(--model)" fill-opacity=".85" stroke="var(--model)" stroke-width="1.5"/></svg>Scored storm: darker = higher surge chance (full at 40%+)</span><span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="var(--surface)" stroke="var(--glm)" stroke-width="1.5" stroke-dasharray="2 2"/></svg>Not scored (too young, too few flashes, or just merged)</span><span><svg width="34" height="16"><circle cx="5" cy="10" r="2.5" fill="none" stroke="var(--ink-2)"/><circle cx="14" cy="9" r="4" fill="none" stroke="var(--ink-2)"/><circle cx="27" cy="8" r="6" fill="none" stroke="var(--ink-2)"/></svg>Size: GLM flashes in 10 min (3 · 30 · 300)</span><span><svg width="14" height="14"><path d="M7 1L13 12H1Z" fill="var(--warn)"/></svg>Alert (shown for 10 min)</span><span><svg width="14" height="14"><rect x="5" y="5" width="4" height="4" fill="var(--glm)"/></svg>GLM flash, last 10 min</span><span><svg width="22" height="10"><line x1="1" y1="5" x2="21" y2="5" stroke="var(--ink-3)"/></svg>Track, last 20 min</span><span>Rings every 25 km around the LMA network centre; dashed: 100 km</span>`));
+    s.append(stat, play, grid, keys);
+    root.append(s);
+    const ov = section('lvall', 'All storms over time', 'Click anywhere on the charts to show that minute on the map.', ...lvOverview());
+    root.append(ov);
+    const os = el('section', { class: 'f lvpanel', id: 'lvobj' }); root.append(os);
+    if (LV.replay) {
+      const rows = LV.alerts.map(a => ({ a }));
+      root.append(section('lvalerts', 'Alerts in this replay', `An alert counts as followed by a surge when the storm’s LMA flash rate surged within 5 min after it. Surges are counted on scored storms only, as in the model’s evaluation; a surge counts as warned when an alert came up to 5 min before it began.`,
+        table([{ label: 'Time (local)', get: r => hm(lvDate(r.a.t)) }, { label: 'Storm', get: r => String(r.a.o.id) }, { label: 'Surge chance', get: r => lvPct(r.a.p) },
+               { label: 'Followed by a surge?', get: r => r.a.hit ? 'yes' : 'no' }], rows)));
+    }
+    const draw = full => lvDraw(full);
+    rng.addEventListener('input', () => { lvFollow = +rng.value === n - 1; lvT = +rng.value; lvSave(); draw(false); });
+    prev.addEventListener('click', () => { lvStop(); lvFollow = false; lvT = Math.max(0, lvT - 1); lvSave(); draw(false); });
+    next.addEventListener('click', () => { lvStop(); lvT = Math.min(n - 1, lvT + 1); lvFollow = lvT === n - 1; lvSave(); draw(false); });
+    latest.addEventListener('click', () => { lvStop(); lvFollow = true; lvT = n - 1; lvSave(); draw(false); });
+    spd.addEventListener('change', () => { lvSpeed = +spd.value; if (lvTimer) { lvStop(); pb.click(); } });
+    pb.addEventListener('click', () => {
+      if (lvTimer) { lvStop(); return; }
+      if (lvT >= n - 1) lvT = 0;
+      lvFollow = false; pb.textContent = 'Pause'; pb.classList.add('on');
+      lvTimer = setInterval(() => { lvT = Math.min(n - 1, lvT + 1); lvSave(); draw(false); if (lvT >= n - 1) lvStop(); }, 1000 / lvSpeed);
+    });
+    draw(true); lvLate();
+    const SA = !!window.LV_STANDALONE;
+    if (!lvPoll && (LV.running || SA)) lvPoll = setInterval(() => {   // pick up new data (standalone page: uploaded every minute)
+      if (!SA && location.hash !== '#live') return;
+      fetch(SA ? 'live.json?t=' + Date.now() : 'live.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
+        .then(d => { if (d && d.built !== LV.built) { LV = lvPrep(d); if (!lvTimer) { const y = window.scrollY; renderLive(); requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y))); } } lvLate(); }).catch(() => lvLate());
+    }, SA ? 30000 : 60000);
+  }
+
+  function load() {
+    fetch('live.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(r => { if (r.status === 404) throw new Error('none'); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(d => { LV = lvPrep(d); renderLive(); })
+      .catch(e => { $('#liv').replaceChildren(el('div', { class: 'status' }, e.message === 'none' ? 'No run has been published yet. This page shows one as soon as the runner starts.' : 'Could not load the data (' + e.message + '). Trying again every 30 s.'));
+        setTimeout(load, 30000); });
+  }
+  load();
+  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (LV) renderLive(); }, 200); });
+})();
+</script>
+</body></html>
