@@ -224,3 +224,43 @@ Raw data → `data/`, in order:
 
 `final_model.py` is the training part of steps 9 without the feature-building code, reading the tables from `data/`.
 `pipeline.py` + `relampago/` is a runnable re-implementation of steps 1–10 from the archive files (next section).
+
+## Model choice and uncertainty (`tools/baselines.py`, `tools/intervals.py`)
+
+**Is LightGBM the right model?** The same recipe as above, with only the storm-object regression swapped. Everything
+else is identical: offset + plain average, background model, inputs, leave-one-storm-group-out folds, scores.
+The log-linear model and the network are written in PyTorch with a Poisson loss and stop early on held-out training
+storms. The forest's offset variant fits y / offset, weighted by the offset. Differences come from a storm bootstrap
+(95% range).
+
+| Model | Log error | Storm / within | R² 15 min | RMSE 15 min | Rise corr | Storm totals | vs LightGBM |
+|---|---|---|---|---|---|---|---|
+| **LightGBM (final)** | **0.378** | 0.213 / 0.313 | **0.935** | **314** | **0.623** | 0.115 | — |
+| Neural network (128, 64) | 0.385 | 0.226 / 0.312 | 0.932 | 323 | 0.606 | 0.145 | +0.008 [−0.011, +0.026] |
+| Random forest | 0.385 | 0.222 / 0.314 | 0.914 | 361 | 0.600 | 0.112 | +0.006 [−0.049, +0.048] |
+| Poisson log-linear | 0.415 | 0.246 / 0.334 | 0.910 | 371 | 0.548 | 0.176 | +0.037 [−0.015, +0.080] |
+| GLM × k (one ratio) | 0.667 | 0.431 / 0.509 | 0.779 | 581 | 0.591 | 0.268 | +0.289 [+0.212, +0.357] |
+
+What this shows:
+- Learning the GLM → LMA translation is what matters: every model beats GLM × k by far.
+- The flexible models (network, forest, LightGBM) are within noise of each other on log error. The data, not the
+  algorithm, sets the limit, and about 40% of the error is a per-storm offset that the inputs cannot explain.
+- LightGBM is best or tied on every score, and clearly better on the big storms (R², RMSE). It is also the fastest and
+  needs no input scaling or gap filling.
+- The linear model is clearly worse, especially at tracking changes: the interactions between inputs matter.
+
+**Prediction ranges.** For each held-out storm group, the range comes from the spread of the other groups'
+out-of-fold 10-min log errors, in the same band of estimated rate, so a storm never sets its own range.
+
+| Range | Coverage, all blocks | Coverage, active (≥ 10 LMA/min) | Median width (high / low) |
+|---|---|---|---|
+| 50% | 0.50 | 0.50 | ×1.5 |
+| 80% | 0.79 | 0.79 | ×2.4 (≈ 0.65–1.55 × estimate) |
+| 90% | 0.89 | 0.89 | ×3.7 |
+
+The ranges are calibrated overall and widest for weak estimates (< 30 flashes / 10 min: ×5.9 for 80%). Errors
+cluster by storm: per storm, the median coverage of the 80% range is 0.86, but 4 of 26 storms fall below 0.5 (the
+per-storm offset). Storm totals (21 storms ≥ 5000 LMA flashes): the truth is within about 0.78–1.21 × the estimate for
+76% of storms, against a nominal 80%.
+Outputs: `predictions/baseline_<family>.parquet`, `predictions/baselines_<family>.json`,
+`predictions/final_intervals.parquet` and `.json`.
