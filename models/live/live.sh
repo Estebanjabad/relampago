@@ -16,7 +16,7 @@ CONF=~/.config/relampago
 mkdir -p "$OUT"
 running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
 r2_ready() { [ -f "$CONF/r2.env" ] && [ -f "$CONF/r2.curl" ]; }
-r2_url() { r2_ready && sed -n 's/^R2_PUBLIC_URL=//p' "$CONF/r2.env"; }
+r2_url() { r2_ready && echo "$(sed -n 's/^R2_PUBLIC_URL=//p' "$CONF/r2.env")/index.html"; }
 
 case "$1" in
   start)

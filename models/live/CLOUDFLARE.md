@@ -37,6 +37,7 @@ page and its data share one address. Free tier: 10 GB stored and 1 million uploa
 
 ## Notes
 
+- The page's address ends in `/index.html`: r2.dev does not serve it at the bare address (that gives 404).
 - Anyone with the address can see the page. Only the two files are public; the bucket cannot be listed.
 - Cloudflare limits the speed of r2.dev addresses, which is fine for a handful of viewers. For more, connect a custom
   domain to the bucket (Bucket → Settings → Custom domains).

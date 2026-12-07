@@ -60,7 +60,7 @@ def main():
     if settings() is None:
         sys.exit(f'R2 is not set up: run bash models/live/live.sh setup-r2')
     if cmd == 'page':
-        put_page(); print('page uploaded:', public_url())
+        put_page(); print('page uploaded:', public_url() + 'index.html')
     elif cmd == 'test':
         try:
             put('connection-test.txt', b'ok\n', 'text/plain'); print('upload ok')

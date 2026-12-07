@@ -311,7 +311,7 @@ class Publisher:
         if r2.settings() is None:
             raise SystemExit('--publish: Cloudflare R2 is not set up. Run: bash ~/models/live/live.sh setup-r2')
         r2.put_page()
-        print(f'publishing to {r2.public_url()}', flush=True)
+        print(f'publishing to {r2.public_url()}index.html', flush=True)
 
     def _push(self, L, t0, t1, running):
         doc = self.BLV.build(L, t0, t1, label=self.label, hours=self.hours, running=running, flashes=getattr(self.E, 'flashes', None))
