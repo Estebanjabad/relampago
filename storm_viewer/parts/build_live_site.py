@@ -20,8 +20,8 @@ def main():
     src = SITE.read_text()
     styles = '\n'.join(re.findall(r'<style>(.*?)</style>', src, re.S))
     fonts = '\n'.join(l for l in src.splitlines()[:12] if l.startswith('<link'))
-    main_js = src[src.index('<script>', src.index('</header>')):]
-    main_js = main_js[:main_js.index('// ---------- live surge warnings')]   # the viewer's script up to the Live tab
+    mark = src.index('// ---------- live surge warnings')
+    main_js = src[src.rindex('<script>', 0, mark):mark]   # the viewer script that holds the Live tab, up to the tab
     lines = main_js.splitlines()
     helpers = []
     for name in CONSTS:                                   # one-line definitions, first one in the main script
