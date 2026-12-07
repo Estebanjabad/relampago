@@ -249,6 +249,18 @@ What this shows:
   needs no input scaling or gap filling.
 - The linear model is clearly worse, especially at tracking changes: the interactions between inputs matter.
 
+**Do we need the average of two models?** (`tools/single_models.py`, 6-km objects.) Each half scored alone:
+
+| Model | Log error | R² 15 min | RMSE 15 min | Rise corr | Rise captured | Storm totals | vs average |
+|---|---|---|---|---|---|---|---|
+| Average (final) | 0.378 | 0.935 | 314 | 0.623 | 0.71 | 0.115 | — |
+| Offset model alone | 0.379 | 0.933 | 319 | 0.594 | 0.71 | 0.107 | +0.001 [−0.008, +0.010] |
+| Plain model alone | 0.386 | 0.924 | 341 | 0.593 | 0.65 | 0.129 | +0.008 [+0.000, +0.016] |
+
+The offset model alone matches the average on flash-rate level. It tracks rises about as well as raw GLM does (0.594
+vs 0.591), and the average adds +0.03 there: the two models' errors in changes partly cancel. A one-model version
+(offset only) is a defensible simplification if tracking changes does not matter.
+
 **Prediction ranges.** For each held-out storm group, the range comes from the spread of the other groups'
 out-of-fold 10-min log errors, in the same band of estimated rate, so a storm never sets its own range.
 
