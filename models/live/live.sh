@@ -67,6 +67,10 @@ EOF
     ;;
   log) tail -f "$LOG" ;;
   setup-r2)
+    if [ ! -t 0 ]; then
+      echo "setup-r2 asks for your keys, so it needs a terminal where you can type: run it in your own SSH session"
+      echo "(not with ! in Claude Code: that has no keyboard, and pasted keys would end up in the chat)."; exit 1
+    fi
     echo "Cloudflare R2 settings (see models/live/CLOUDFLARE.md). They are saved in $CONF, readable by you only."
     read -rp "Account ID (32 characters, R2 overview page): " ACC
     read -rp "Bucket name: " BUCKET
