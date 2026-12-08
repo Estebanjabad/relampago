@@ -213,6 +213,20 @@ Houston 81 surge episodes, RELAMPAGO 108.
 one campaign. They don't improve the RELAMPAGO models: the limit is in what GLM and ABI can see, not in the number of
 storms.
 
+## 7b. Ceiling: what if the flash-rate history were known exactly? (`models/jumps/surge_oracle.py`)
+
+The surge model given each object's TRUE LMA rate for each of the last 10 minutes (impossible in practice):
+
+| | AUC | AP | Warned at <= 1 wrong alert/h | Median lead |
+|---|---|---|---|---|
+| Surge model (GLM + ABI) | 0.874 | 0.19 | 44% (0.71/h) | 3 min |
+| + true LMA history | 0.906 | 0.27 | 58% (0.81/h) | 2 min |
+
+A perfect flash-rate estimate would warn about 14 more surges in 100, with slightly less lead; the flash-rate model's
+estimate adds nothing (its per-object error, about x1.5, is as large as the surge itself). The remaining 40% are not
+predictable from the past at all: they need information about the coming updraft pulse, and radar and 1-minute ABI
+gave only weak signals (sections 2-3).
+
 ## 8. Reproduce
 
 Run from the home folder with `python -P <script>`:
