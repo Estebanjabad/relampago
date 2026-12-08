@@ -261,6 +261,10 @@ The offset model alone matches the average on flash-rate level. It tracks rises 
 vs 0.591), and the average adds +0.03 there: the two models' errors in changes partly cancel. A one-model version
 (offset only) is a defensible simplification if tracking changes does not matter.
 
+**Would more storms help?** (`tools/learning_curve.py`.) The offset model trained on a random share of each fold's
+training storm groups (3 draws each): 25% (6 groups) 0.494, 50% 0.423, 75% 0.390, 100% (25 groups) 0.379. Still falling
+but flattening; doubling the storms would plausibly give about 0.35, not a step change.
+
 **Prediction ranges.** For each held-out storm group, the range comes from the spread of the other groups'
 out-of-fold 10-min log errors, in the same band of estimated rate, so a storm never sets its own range.
 
