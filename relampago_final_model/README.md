@@ -271,6 +271,15 @@ halves: log error 0.378 -> 0.377 (-0.001 [-0.004, +0.003]), and the storms GLM m
 01-08 x0.63 -> 0.65, 12-20 x0.68 -> 0.67, 02-22 x0.67). Those storms look ordinary or milder to ABI: less cold cloud
 per GLM flash and warmer tops than the median storm day, so the hint points the wrong way for them.
 
+**Can cloud depth above the flashes be estimated?** (`tools/object_extras.py`, `tools/flash_height.py`,
+`tools/depth_input.py`.) The cloud depth above the flashes explains the storms GLM misses (storm-day Spearman with the
+final model's miss: +0.44 using an ABI + ERA5 cloud-top height, +0.55 with radar tops). Stage 1 predicts the LMA flash
+altitude per object (LOSO): GLM+ABI R2 0.33, + ERA5 freezing-level heights, cloud base, CAPE, shear 0.40; storm-day
+rank correlation 0.68-0.76. But the predicted depth tracks the miss only weakly (+0.25 GLM+ABI, +0.15 with ERA5):
+the predictable part of flash altitude follows the environment and cloud top, while the part that matters
+(unusually low flashes under tall clouds) is not predictable. Stage 2, predicted altitude and depth as inputs:
+0.378 -> 0.382 (+0.004 [-0.000, +0.008]), blind storms unchanged. Not adopted.
+
 **Prediction ranges.** For each held-out storm group, the range comes from the spread of the other groups'
 out-of-fold 10-min log errors, in the same band of estimated rate, so a storm never sets its own range.
 
