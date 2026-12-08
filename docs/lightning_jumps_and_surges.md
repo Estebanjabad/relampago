@@ -227,6 +227,25 @@ estimate adds nothing (its per-object error, about x1.5, is as large as the surg
 predictable from the past at all: they need information about the coming updraft pulse, and radar and 1-minute ABI
 gave only weak signals (sections 2-3).
 
+## 7c. Detecting a surge as it happens (`models/jumps/surge_detect.py`)
+
+Jumps matter because they precede severe weather, so a surge flagged a few minutes after it starts is still useful.
+Same objects and 165 episodes as section 4. The rate visibly doubles (3-min mean >= 2x) a median 5 min after the label
+onset; an episode is detected by an alert from 5 min before the onset to 5 min after the doubling, and any other alert
+is wrong. Nested storm CV and inner-CV thresholds as in surge.py.
+
+| Detector | AUC | Detected at ~0.5 wrong/h | at ~1 wrong/h | at ~2 wrong/h |
+|---|---|---|---|---|
+| GLM trend rule (logistic) | 0.754 | 35% (0.39/h) | 44% (0.62/h) | 68% (1.58/h) |
+| LightGBM, GLM + ABI | 0.869 | 34% (0.36/h) | 58% (0.94/h) | 75% (1.92/h) |
+| + the flash-rate model's estimate | 0.873 | 32% (0.31/h) | 56% (0.88/h) | 75% (1.95/h) |
+| *True LMA history only (reference)* | 0.827 | 41% | 66% | 85% |
+| *LightGBM + true LMA history (reference)* | 0.903 | 65% (0.51/h) | 77% (0.88/h) | 85% (1.98/h) |
+
+Detections come a median 1-3 min before the rate has doubled. Allowing late detection raises the share caught at about
+1 wrong alert per hour from 44% (forecast, section 4) to 58%. The flash-rate estimate still adds nothing; perfect
+knowledge of the object's flash rate would add about 20 points at <= 1 wrong/h and 30 points at 0.5/h.
+
 ## 8. Reproduce
 
 Run from the home folder with `python -P <script>`:
