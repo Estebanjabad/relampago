@@ -265,6 +265,12 @@ vs 0.591), and the average adds +0.03 there: the two models' errors in changes p
 training storm groups (3 draws each): 25% (6 groups) 0.494, 50% 0.423, 75% 0.390, 100% (25 groups) 0.379. Still falling
 but flattening; doubling the storms would plausibly give about 0.35, not a step change.
 
+**Can the model be told it may be missing flashes?** (`tools/missing_hints.py`.) Five ABI cold-cloud hints per object
+(cold area <= -50 and -60 C within 30 km, that area per GLM flash, coldest top, cold area 30 min earlier) added to both
+halves: log error 0.378 -> 0.377 (-0.001 [-0.004, +0.003]), and the storms GLM misses do not move (12-11 x0.15,
+01-08 x0.63 -> 0.65, 12-20 x0.68 -> 0.67, 02-22 x0.67). Those storms look ordinary or milder to ABI: less cold cloud
+per GLM flash and warmer tops than the median storm day, so the hint points the wrong way for them.
+
 **Prediction ranges.** For each held-out storm group, the range comes from the spread of the other groups'
 out-of-fold 10-min log errors, in the same band of estimated rate, so a storm never sets its own range.
 
