@@ -93,6 +93,23 @@ article.ev { background: var(--surface); border: 1px solid var(--rule); border-r
 .chart text.tz, .fchart text.tz { fill: var(--ink-3); font-family: var(--f-body); font-size: 11px; }
 @media (max-width: 640px) { h1 { font-size: 1.4rem; } .legend { margin-left: 0; } }
 @media (prefers-reduced-motion: no-preference) { article.ev { transition: border-color .15s; } article.ev:hover { border-color: var(--ink-3); } }
+/* phones: no sideways page scroll, tabs scroll on their own line, controls not pinned */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; overflow-x: clip; }
+nav.tabs { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+nav.tabs::-webkit-scrollbar { display: none; }
+nav.tabs a { flex: none; white-space: nowrap; }
+.lvside .bar { position: static; border: 0; }
+@media (max-width: 640px) {
+  .bar { position: static; }
+  .bar .wrap { gap: 8px 14px; }
+  nav.tabs a { padding: 10px 11px; }
+  th:first-child, td:first-child { min-width: 140px; }
+  th, td { padding: 6px 7px; }
+  article.ev { padding: 10px 10px 6px; }
+  .tip { min-width: 0; max-width: min(78vw, 280px); }
+  select { font-size: 16px; }
+}
 
 
 /* Findings view: one section per thesis result; figure, table, short takeaway. Same tokens as the viewer. */
@@ -124,7 +141,7 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
 .fnd .take { color: var(--ink-2); max-width: 75ch; margin: 4px 0 12px; }
 .fnd .take b { color: var(--ink); font-weight: 600; }
 .fnd h3 { font: 600 13px var(--f-body); color: var(--ink-2); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
-.fnd .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 22px; }
+.fnd .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px 22px; }
 .fnd .grid2 > * { min-width: 0; }
 .fnd .src { color: var(--ink-3); font-size: 12px; margin: 8px 0 0; }
 .fnd .fchart { position: relative; width: 100%; }
@@ -168,7 +185,7 @@ window.LV_STANDALONE = true;
   const txt = (s) => document.createTextNode(s);
   const f = (v, d = 3) => v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   const html = (s) => { const t = document.createElement('template'); t.innerHTML = s; return t.content; };
-  const widthOf = box => Math.max(300, box.clientWidth || 640);
+  const widthOf = box => Math.max(250, box.clientWidth || 640);
   const MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const p2 = n => String(n).padStart(2, '0');
   const LOFF = -180;                                       // Cordoba local time = UTC - 3 h
@@ -523,5 +540,20 @@ window.LV_STANDALONE = true;
   load();
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (LV) renderLive(); }, 200); });
 })();
+</script>
+<script>
+{ // phones: keep a chart readout after a tap; hide it on a tap elsewhere; a scroll (pointercancel) still hides it
+  const cancelled = new Set();
+  const inChart = t => t && t.closest && t.closest('svg');
+  document.addEventListener('pointerdown', e => {
+    cancelled.delete(e.pointerId);
+    const box = inChart(e.target) ? inChart(e.target).parentElement : null;
+    document.querySelectorAll('.tip').forEach(t => { if (t.parentElement !== box) t.hidden = true; });
+  }, true);
+  document.addEventListener('pointercancel', e => cancelled.add(e.pointerId), true);
+  document.addEventListener('pointerleave', e => {
+    if (e.pointerType === 'touch' && !cancelled.has(e.pointerId) && inChart(e.target)) e.stopPropagation();
+  }, true);
+}
 </script>
 </body></html>

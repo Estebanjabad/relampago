@@ -1,4 +1,10 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RELAMPAGO Storm Viewer</title>
+<meta name="claude:search" content="An interactive research viewer of lightning flash rates for storms near an LMA network in Argentina: LMA truth, satellite GLM counts and a model estimate per storm, with tabs for findings, recent storms, lightning jumps, surge warnings, a live replay, a second site and storm cells. Strip charts with hover readouts, tables and maps on a light or dark scientific dashboard.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
@@ -88,6 +94,23 @@ article.ev { background: var(--surface); border: 1px solid var(--rule); border-r
 .chart text.tz, .fchart text.tz { fill: var(--ink-3); font-family: var(--f-body); font-size: 11px; }
 @media (max-width: 640px) { h1 { font-size: 1.4rem; } .legend { margin-left: 0; } }
 @media (prefers-reduced-motion: no-preference) { article.ev { transition: border-color .15s; } article.ev:hover { border-color: var(--ink-3); } }
+/* phones: no sideways page scroll, tabs scroll on their own line, controls not pinned */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; overflow-x: clip; }
+nav.tabs { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+nav.tabs::-webkit-scrollbar { display: none; }
+nav.tabs a { flex: none; white-space: nowrap; }
+.lvside .bar { position: static; border: 0; }
+@media (max-width: 640px) {
+  .bar { position: static; }
+  .bar .wrap { gap: 8px 14px; }
+  nav.tabs a { padding: 10px 11px; }
+  th:first-child, td:first-child { min-width: 140px; }
+  th, td { padding: 6px 7px; }
+  article.ev { padding: 10px 10px 6px; }
+  .tip { min-width: 0; max-width: min(78vw, 280px); }
+  select { font-size: 16px; }
+}
 </style>
 
 <header class="top"><div class="wrap">
@@ -232,7 +255,7 @@ article.ev { background: var(--surface); border: 1px solid var(--rule); border-r
 
   function chart(container, ev) {
     container.innerHTML = '';
-    const W = Math.max(320, container.clientWidth || 900), H = Math.round(Math.min(300, Math.max(190, W * 0.26)));
+    const W = Math.max(250, container.clientWidth || 900), H = Math.round(Math.min(300, Math.max(190, W * 0.26)));
     const M = { l: 44, r: 12, t: 10, b: 26 };
     // optional radar panel: its own strip under the flash chart (own y-scale, same time axis; no second y-axis)
     const ovm = state.rad && ev.ov && ev.ov[state.rad] ? (DATA.overlays || []).find(o => o.id === state.rad) : null;
@@ -430,7 +453,7 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
 .fnd .take { color: var(--ink-2); max-width: 75ch; margin: 4px 0 12px; }
 .fnd .take b { color: var(--ink); font-weight: 600; }
 .fnd h3 { font: 600 13px var(--f-body); color: var(--ink-2); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
-.fnd .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 22px; }
+.fnd .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px 22px; }
 .fnd .grid2 > * { min-width: 0; }
 .fnd .src { color: var(--ink-3); font-size: 12px; margin: 8px 0 0; }
 .fnd .fchart { position: relative; width: 100%; }
@@ -496,7 +519,7 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
     tip.style.left = Math.max(0, Math.min(x + 12, bw - tw)) + 'px'; tip.style.top = '4px';
     if (x + 12 + tw > bw) tip.style.left = Math.max(0, x - tw - 12) + 'px';
   }
-  const widthOf = box => Math.max(300, box.clientWidth || 640);
+  const widthOf = box => Math.max(250, box.clientWidth || 640);
 
   // horizontal bars with optional CI whiskers. rows: {label, v, lo, hi, tip:[...]}
   function hbars(rows, { fmt = v => f(v), zero = 0, unit = '', color = 'var(--model)' } = {}) {
@@ -1886,4 +1909,19 @@ nav.tabs a:focus-visible { outline: 2px solid var(--model); outline-offset: 2px;
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (F && location.hash === '#findings') render(); if (RC && location.hash === '#recent') renderRecent(); if (JD && location.hash === '#jumps') renderJumps(); if (SD && location.hash === '#surges') renderSurges(); if (XD && location.hash === '#houston') renderSites(); if (LV && location.hash === '#live') renderLive(); }, 200); });
   window.addEventListener('hashchange', route); route();
 })();
+</script>
+<script>
+{ // phones: keep a chart readout after a tap; hide it on a tap elsewhere; a scroll (pointercancel) still hides it
+  const cancelled = new Set();
+  const inChart = t => t && t.closest && t.closest('svg');
+  document.addEventListener('pointerdown', e => {
+    cancelled.delete(e.pointerId);
+    const box = inChart(e.target) ? inChart(e.target).parentElement : null;
+    document.querySelectorAll('.tip').forEach(t => { if (t.parentElement !== box) t.hidden = true; });
+  }, true);
+  document.addEventListener('pointercancel', e => cancelled.add(e.pointerId), true);
+  document.addEventListener('pointerleave', e => {
+    if (e.pointerType === 'touch' && !cancelled.has(e.pointerId) && inChart(e.target)) e.stopPropagation();
+  }, true);
+}
 </script>

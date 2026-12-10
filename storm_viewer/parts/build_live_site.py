@@ -36,6 +36,7 @@ def main():
         j = next(k for k in range(i + 1, len(lines)) if lines[k] == '  }')
         helpers += lines[i:j + 1]
     live = (HERE / 'live.js').read_text()
+    touch = next((m.group(0) for m in re.finditer(r'<script>.*?</script>', src, re.S) if 'pointercancel' in m.group(0)), '')   # phone tap readouts
     page = f'''<!DOCTYPE html>
 <html lang="en"><head>
 <meta charset="utf-8">
@@ -70,6 +71,7 @@ window.LV_STANDALONE = true;
   let rz; window.addEventListener('resize', () => {{ clearTimeout(rz); rz = setTimeout(() => {{ if (LV) renderLive(); }}, 200); }});
 }})();
 </script>
+{touch}
 </body></html>
 '''
     OUT.parent.mkdir(parents=True, exist_ok=True)
