@@ -1,0 +1,51 @@
+{
+ "average": {
+  "log_error": 0.3853,
+  "storm_level": 0.226,
+  "within_storm": 0.312,
+  "R2_15min": 0.9318,
+  "RMSE_15min": 322.5,
+  "rise_corr": 0.6059,
+  "storm_totals": 0.1446,
+  "sum_ratio": 0.9695
+ },
+ "offset": {
+  "log_error": 0.3858,
+  "storm_level": 0.2192,
+  "within_storm": 0.3175,
+  "R2_15min": 0.9271,
+  "RMSE_15min": 333.3,
+  "rise_corr": 0.5684,
+  "storm_totals": 0.1043,
+  "sum_ratio": 0.9809
+ },
+ "plain": {
+  "log_error": 0.4001,
+  "storm_level": 0.2403,
+  "within_storm": 0.3198,
+  "R2_15min": 0.9271,
+  "RMSE_15min": 333.3,
+  "rise_corr": 0.6156,
+  "storm_totals": 0.1362,
+  "sum_ratio": 0.9581
+ },
+ "final LightGBM": {
+  "log_error": 0.3781,
+  "storm_level": 0.2126,
+  "within_storm": 0.3127,
+  "R2_15min": 0.9354,
+  "RMSE_15min": 313.8,
+  "rise_corr": 0.6232,
+  "storm_totals": 0.1146,
+  "sum_ratio": 0.9437
+ },
+ "vs_final": {
+  "diff": 0.0076,
+  "ci95": [
+   -0.0108,
+   0.0261
+  ],
+  "share_better": 0.204
+ },
+ "seconds": 423
+}

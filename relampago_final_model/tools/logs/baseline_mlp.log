@@ -1,0 +1,14 @@
+mlp: glm_only offset ...
+  epochs per fold: median 10, range 7-19
+mlp: glm_only plain ...
+  epochs per fold: median 11, range 6-21
+mlp: with_abi offset ...
+  epochs per fold: median 9, range 6-14
+mlp: with_abi plain ...
+  epochs per fold: median 11, range 7-18
+mlp average         log error 0.385 (storm 0.226 / within 0.312) | R2 15 min 0.932 | RMSE 15 min 323 | rise corr 0.606 | storm totals 0.145 | sum ratio 0.97
+mlp offset          log error 0.386 (storm 0.219 / within 0.317) | R2 15 min 0.927 | RMSE 15 min 333 | rise corr 0.568 | storm totals 0.104 | sum ratio 0.98
+mlp plain           log error 0.400 (storm 0.240 / within 0.320) | R2 15 min 0.927 | RMSE 15 min 333 | rise corr 0.616 | storm totals 0.136 | sum ratio 0.96
+mlp final LightGBM  log error 0.378 (storm 0.213 / within 0.313) | R2 15 min 0.935 | RMSE 15 min 314 | rise corr 0.623 | storm totals 0.115 | sum ratio 0.94
+mlp minus final LightGBM, log error +0.008 [-0.011, +0.026] (storm bootstrap; mlp better in 20%)
+done in 423 s

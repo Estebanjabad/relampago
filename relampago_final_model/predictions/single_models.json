@@ -1,0 +1,48 @@
+{
+ "offset": {
+  "log_error": 0.3787,
+  "storm": 0.2169,
+  "within": 0.3105,
+  "R2_15min": 0.9332,
+  "RMSE_15min": 319.1,
+  "rise_corr": 0.594,
+  "rise_captured": 0.707,
+  "storm_totals": 0.1072,
+  "vs_final": {
+   "diff": 0.0007,
+   "ci95": [
+    -0.0084,
+    0.0098
+   ],
+   "share_better": 0.448
+  }
+ },
+ "plain": {
+  "log_error": 0.3863,
+  "storm": 0.2106,
+  "within": 0.3238,
+  "R2_15min": 0.9235,
+  "RMSE_15min": 341.4,
+  "rise_corr": 0.5927,
+  "rise_captured": 0.646,
+  "storm_totals": 0.129,
+  "vs_final": {
+   "diff": 0.0081,
+   "ci95": [
+    0.0002,
+    0.0161
+   ],
+   "share_better": 0.023
+  }
+ },
+ "average (final)": {
+  "log_error": 0.3781,
+  "storm": 0.2126,
+  "within": 0.3127,
+  "R2_15min": 0.9354,
+  "RMSE_15min": 313.8,
+  "rise_corr": 0.6232,
+  "rise_captured": 0.711,
+  "storm_totals": 0.1146
+ }
+}

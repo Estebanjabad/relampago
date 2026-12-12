@@ -1,0 +1,5 @@
+altitude rows (>= 5 LMA): 27720 | median km 9.86
+GLM+ABI (50 inputs) {'object_R2': 0.333, 'day_corr_alt': 0.68, 'day_spearman_pred_depth_vs_miss': 0.25, 'day_spearman_true_depth_vs_miss': 0.44, 'day_spearman_true_alt_vs_miss': 0.07, 'days': 40}
++ cold-cloud hints {'object_R2': 0.333, 'day_corr_alt': 0.69, 'day_spearman_pred_depth_vs_miss': 0.23, 'day_spearman_true_depth_vs_miss': 0.44, 'day_spearman_true_alt_vs_miss': 0.07, 'days': 40}
++ hints + ERA5 {'object_R2': 0.396, 'day_corr_alt': 0.76, 'day_spearman_pred_depth_vs_miss': 0.15, 'day_spearman_true_depth_vs_miss': 0.44, 'day_spearman_true_alt_vs_miss': 0.07, 'days': 40}
+ERA5 + cloud top only {'object_R2': 0.147, 'day_corr_alt': 0.7, 'day_spearman_pred_depth_vs_miss': 0.04, 'day_spearman_true_depth_vs_miss': 0.44, 'day_spearman_true_alt_vs_miss': 0.07, 'days': 40}

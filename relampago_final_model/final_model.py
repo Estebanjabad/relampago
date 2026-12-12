@@ -100,6 +100,12 @@ if __name__ == '__main__':
     d, ci, f = MET.storm_bootstrap(Tk, base[ok], pred[ok])
     print(f"baseline GLM x k: log error {rb['logRMSE_10min_active']:.3f} | final - baseline {d:+.3f} [{ci[0]:+.3f}, {ci[1]:+.3f}]")
     ref = HERE / 'predictions' / 'reference_predictions.parquet'
+    # prediction-valid selection: blocks with >= 10 GLM flashes (known at prediction time)
+    d = T.assign(p=pred, a=has.astype(int)); d['blk'] = np.arange(len(d)) // 10
+    B = d.groupby('blk').agg(L=('lma', 'sum'), P=('p', 'sum'), G=('glm', 'sum'), a=('a', 'min'))
+    b = B[(B.G >= 10) & (B.a == 1)]
+    print(f"log error, blocks with >= 10 GLM flashes (prediction-valid): {np.mean(np.abs(np.log((b.P + 1) / (b.L + 1)))):.3f} "
+          f"(n={len(b)}); headline above selects on LMA flashes and flatters the result")
     if ref.exists():
         rp = pd.read_parquet(ref).set_index('time').pred.reindex(T.time).to_numpy()
         print(f'max |difference| vs the reference predictions: {np.nanmax(np.abs(rp - pred)):.2e} flashes/min')

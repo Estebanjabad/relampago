@@ -1,0 +1,20 @@
+{
+ "GLM x k": {
+  "log_error": 0.6669,
+  "storm_level": 0.431,
+  "within_storm": 0.5089,
+  "R2_15min": 0.7786,
+  "RMSE_15min": 580.9,
+  "rise_corr": 0.5909,
+  "storm_totals": 0.2678,
+  "sum_ratio": 0.9966,
+  "vs_final": {
+   "diff": 0.2886,
+   "ci95": [
+    0.2117,
+    0.3571
+   ],
+   "share_better": 0.0
+  }
+ }
+}

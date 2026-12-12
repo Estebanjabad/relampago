@@ -1,0 +1,206 @@
+{
+ "all_blocks": {
+  "blocks": 2246,
+  "50%": {
+   "coverage": 0.499,
+   "width_factor_median": 1.53,
+   "below": 0.248,
+   "above": 0.253
+  },
+  "80%": {
+   "coverage": 0.791,
+   "width_factor_median": 2.44,
+   "below": 0.103,
+   "above": 0.106
+  },
+  "90%": {
+   "coverage": 0.888,
+   "width_factor_median": 3.72,
+   "below": 0.057,
+   "above": 0.055
+  }
+ },
+ "active_blocks_(>=100_LMA_per_10min)": {
+  "blocks": 1199,
+  "50%": {
+   "coverage": 0.5,
+   "width_factor_median": 1.46,
+   "below": 0.209,
+   "above": 0.291
+  },
+  "80%": {
+   "coverage": 0.79,
+   "width_factor_median": 2.4,
+   "below": 0.077,
+   "above": 0.133
+  },
+  "90%": {
+   "coverage": 0.886,
+   "width_factor_median": 3.13,
+   "below": 0.042,
+   "above": 0.073
+  }
+ },
+ "per_band": {
+  "0-30 est. per 10 min": {
+   "blocks": 642,
+   "50%": {
+    "coverage": 0.503,
+    "width_factor_median": 2.1,
+    "below": 0.249,
+    "above": 0.248
+   },
+   "80%": {
+    "coverage": 0.799,
+    "width_factor_median": 5.87,
+    "below": 0.101,
+    "above": 0.1
+   },
+   "90%": {
+    "coverage": 0.894,
+    "width_factor_median": 13.32,
+    "below": 0.055,
+    "above": 0.051
+   }
+  },
+  "30-100 est. per 10 min": {
+   "blocks": 377,
+   "50%": {
+    "coverage": 0.499,
+    "width_factor_median": 1.53,
+    "below": 0.244,
+    "above": 0.257
+   },
+   "80%": {
+    "coverage": 0.796,
+    "width_factor_median": 2.36,
+    "below": 0.103,
+    "above": 0.101
+   },
+   "90%": {
+    "coverage": 0.897,
+    "width_factor_median": 3.72,
+    "below": 0.053,
+    "above": 0.05
+   }
+  },
+  "100-300 est. per 10 min": {
+   "blocks": 448,
+   "50%": {
+    "coverage": 0.498,
+    "width_factor_median": 1.46,
+    "below": 0.243,
+    "above": 0.259
+   },
+   "80%": {
+    "coverage": 0.786,
+    "width_factor_median": 2.24,
+    "below": 0.1,
+    "above": 0.114
+   },
+   "90%": {
+    "coverage": 0.882,
+    "width_factor_median": 2.98,
+    "below": 0.058,
+    "above": 0.06
+   }
+  },
+  "300-1000 est. per 10 min": {
+   "blocks": 363,
+   "50%": {
+    "coverage": 0.507,
+    "width_factor_median": 1.41,
+    "below": 0.245,
+    "above": 0.248
+   },
+   "80%": {
+    "coverage": 0.785,
+    "width_factor_median": 2.77,
+    "below": 0.102,
+    "above": 0.113
+   },
+   "90%": {
+    "coverage": 0.89,
+    "width_factor_median": 4.07,
+    "below": 0.055,
+    "above": 0.055
+   }
+  },
+  "1000-3000 est. per 10 min": {
+   "blocks": 323,
+   "50%": {
+    "coverage": 0.486,
+    "width_factor_median": 1.58,
+    "below": 0.26,
+    "above": 0.254
+   },
+   "80%": {
+    "coverage": 0.783,
+    "width_factor_median": 2.43,
+    "below": 0.108,
+    "above": 0.108
+   },
+   "90%": {
+    "coverage": 0.882,
+    "width_factor_median": 3.14,
+    "below": 0.059,
+    "above": 0.059
+   }
+  },
+  "3000-inf est. per 10 min": {
+   "blocks": 93,
+   "50%": {
+    "coverage": 0.484,
+    "width_factor_median": 1.26,
+    "below": 0.258,
+    "above": 0.258
+   },
+   "80%": {
+    "coverage": 0.785,
+    "width_factor_median": 1.76,
+    "below": 0.108,
+    "above": 0.108
+   },
+   "90%": {
+    "coverage": 0.86,
+    "width_factor_median": 2.13,
+    "below": 0.075,
+    "above": 0.065
+   }
+  }
+ },
+ "per_storm_80%_coverage_active": {
+  "storms": 26,
+  "median": 0.863,
+  "p10": 0.451,
+  "p90": 0.987,
+  "under_50pct": 4
+ },
+ "storm_totals": {
+  "storms": 21,
+  "50%": {
+   "coverage": 0.476,
+   "width_factor_median": 1.22,
+   "range_around_estimate": [
+    0.94,
+    1.15
+   ]
+  },
+  "80%": {
+   "coverage": 0.762,
+   "width_factor_median": 1.59,
+   "range_around_estimate": [
+    0.78,
+    1.21
+   ]
+  },
+  "90%": {
+   "coverage": 0.81,
+   "width_factor_median": 1.94,
+   "range_around_estimate": [
+    0.76,
+    1.45
+   ]
+  }
+ }
+}

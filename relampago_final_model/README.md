@@ -114,12 +114,15 @@ worse in log error, so all 50 are kept.
 
 | | Final model | Baseline: GLM × k |
 |---|---|---|
-| Log error, 10-min blocks with ≥ 10 LMA flashes/min | **0.378** | 0.667 |
+| Log error, 10-min blocks with ≥ 10 LMA flashes/min (selected on the truth; flatters the result, see below) | 0.378 | 0.667 |
+| Log error, 10-min blocks with ≥ 10 **GLM** flashes (selection known at prediction time) | **0.288** | 0.618 |
 | … of which storm-level offset / within-storm variation | 0.213 / 0.313 | 0.431 / 0.509 |
 | R², 15-min windows | **0.935** | 0.779 |
 | RMSE, 15-min windows (flashes) | **314** | 581 |
 | Correlation of 10-min changes (rises and falls) | 0.623 | 0.591 |
 | Storm totals, median \|log(model/LMA)\| | 0.115 | — |
+
+**Which number to quote.** Blocks chosen by LMA flashes use the answer to choose what is scored, so they flatter the model. The prediction-valid figure selects blocks by GLM flashes (known when predicting): 0.288 for the model, 0.618 for GLM × k. The model's advantage over GLM × k holds on every selection (+0.25 to +0.33). The 0.378 is also the best of the iterations scored on the same cross-validation, so it is optimistic; the only untouched test is the Houston transfer (see `fresh_look` notes: frozen model 0.406 vs GLM × k 0.413 on Houston).
 
 Log error 0.378 means a typical 10-min block is off by a factor of about e^0.38 ≈ 1.46. (With the thesis' 12-km
 objects: 0.389, R² 0.922, rise correlation 0.562.)
@@ -159,7 +162,8 @@ python pipeline.py predict --days 2026-11-13 2026-11-14 --no-lma   # estimates f
   10.3 µm from L1b radiances before 1 Feb 2019 and from L2 CMIP after (as the thesis' ABI file), bands 7, 8, 11, 14,
   15 from L1b; resampled to the thesis grid, parallax-corrected, summarised per 5-km cell. The pixels are not kept.
 - **`predict --no-lma`:** for days without LMA. The LMA network inputs are set to the full network (10 stations),
-  so the estimate is what a complete Córdoba LMA would have counted.
+  so the estimate is what a complete Córdoba LMA would have counted. Caveat: in the training data the station count averages 8.6
+  (sd 1.3), so 10 is at the top of the range the model learned from. This mode is not validated; treat its output as less reliable.
 - **Satellite:** GOES-16 until 7 Apr 2025 15 UTC, GOES-19 after (same position, chosen automatically; GOES-19
   flashes are corrected to the GOES-16 scale, see the next section).
 - **Time:** downloading one storm day (GLM + ABI) takes about 4 minutes with 32 workers; building its tables
@@ -175,6 +179,8 @@ by 0.06% (median), 3% at most. On the GLM archive the pipeline also recovers 426
 the thesis' GLM table was missing.
 
 ## GOES-19 (data after 7 April 2025)
+
+**Status: not validated against ground truth.** There is no LMA after 2019, so GOES-19 estimates can only be checked against GOES-16 on the same flashes. The estimate for 13 Nov 2026 quoted below is a model output, not a measurement.
 
 GOES-16 was replaced by GOES-19 as GOES-East on 7 April 2025, at the same position (75.2° W) and with the same
 products, so recent days are read from GOES-19 automatically. The model was trained on GOES-16, and GOES-19's GLM is
